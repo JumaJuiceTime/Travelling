@@ -253,8 +253,28 @@
                   <option>Weapons</option>
                   <option>Other</option>
                 </select>
+                <label class="visually-hidden" for="item-subgroup-filter">Filter by subtype</label>
+                <select id="item-subgroup-filter" class="catalog-category-filter" hidden>
+                  <option value="">All types</option>
+                </select>
+                <label class="visually-hidden" for="item-source-filter">Filter by source</label>
+                <select id="item-source-filter" class="catalog-category-filter">
+                  <option value="">All sources</option>
+                  <option value="builtin">Built-in rules</option>
+                  <option value="custom">Custom items</option>
+                </select>
               </div>
             </div>
+            <details class="weapon-rules-drawer" id="weapon-rules-drawer">
+              <summary>
+                <span>Cepheus Deluxe Weapon Aspects &amp; Combat Reference</span>
+                <small>Effective 8+ · Max 10+ · Melee · Grenades · Heavy &amp; Gunnery</small>
+              </summary>
+              <div class="weapon-rules-body">
+                <p class="weapon-rules-summary"><strong>Ranged attacks:</strong> Effective range throws Gun Combat/DEX or Heavy Weapons/DEX <strong>8+</strong>; beyond Effective up to Max range throws <strong>10+</strong> (all rifle-sized weapons require two hands). <strong>Thrown grenades:</strong> Athletics/DEX 8+ (range STR×4 / STR×8), deviation 2D + margin of failure (double for launchers; 2D − Effect beyond Effective). <strong>Heavy weapons:</strong> 3 encumbrance items (belts/rockets 1 each). <strong>Gunnery:</strong> Vehicle or fixed tripod mount; direct hits on unpowered personnel are lethal.</p>
+                <div class="weapon-aspect-grid" id="weapon-aspect-grid"></div>
+              </div>
+            </details>
             <div class="character-grid item-grid" id="item-grid"></div>
             <div class="empty-state" id="item-empty-state">
               <div class="empty-orbit" aria-hidden="true"><span>▤</span></div>
@@ -490,6 +510,7 @@
             <option value="jump">Jump ops</option>
             <option value="ship">Ship &amp; trade</option>
             <option value="combat">Space combat</option>
+            <option value="weapon">Weapon damage</option>
             <option value="career">Creation</option>
             <option value="quick">Quick dice</option>
           </select>
@@ -1283,6 +1304,43 @@
           <label class="field">
             <span>Encumbrance when worn</span>
             <input id="item-worn-encumbrance" name="wornEncumbrance" type="number" min="0" max="99" step="0.5" placeholder="Same as listed">
+          </label>
+          <label class="field weapon-item-field" id="item-group-field" hidden>
+            <span>Weapon type</span>
+            <input id="item-group" name="group" list="item-group-list" maxlength="60" placeholder="e.g. Projectile Weapons">
+            <datalist id="item-group-list">
+              <option value="Melee Weapons"></option>
+              <option value="Projectile Weapons"></option>
+              <option value="Energy Weapons"></option>
+              <option value="Small Arm Accessories"></option>
+              <option value="Heavy Weapons"></option>
+              <option value="Grenades &amp; Explosives"></option>
+              <option value="Gunnery Weapons"></option>
+            </datalist>
+          </label>
+          <label class="field weapon-item-field" id="item-damage-field" hidden>
+            <span>Damage</span>
+            <input id="item-damage" name="damage" maxlength="30" placeholder="e.g. 3D">
+          </label>
+          <label class="field weapon-item-field" id="item-range-field" hidden>
+            <span>Range (m)</span>
+            <input id="item-range" name="range" maxlength="40" placeholder="e.g. 50/200">
+          </label>
+          <label class="field weapon-item-field" id="item-magazine-field" hidden>
+            <span>Magazine</span>
+            <input id="item-magazine" name="magazine" maxlength="40" placeholder="e.g. 30">
+          </label>
+          <label class="field weapon-item-field" id="item-ammo-cost-field" hidden>
+            <span>Ammo cost</span>
+            <input id="item-ammo-cost" name="ammoCost" maxlength="40" placeholder="e.g. Cr15">
+          </label>
+          <label class="field weapon-item-field" id="item-av-hits-field" hidden>
+            <span>AV hits</span>
+            <input id="item-av-hits" name="avHits" maxlength="16" placeholder="Optional">
+          </label>
+          <label class="field field-wide weapon-item-field" id="item-aspects-field" hidden>
+            <span>Aspects</span>
+            <input id="item-aspects" name="aspects" maxlength="120" placeholder="e.g. Auto 2, Bulky, Zero-G">
           </label>
           <label class="field field-wide">
             <span>Description and notes</span>

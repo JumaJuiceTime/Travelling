@@ -599,8 +599,18 @@ h2 { margin: 0; font-size: 23px; font-weight: 500; letter-spacing: -.04em; }
 .sheet-record-group li > strong { color: var(--text); font-weight: 500; }
 .sheet-record-group li > small { color: var(--subtle); font-size: 10px; line-height: 1.5; }
 .catalog-count { display: inline-grid; min-width: 24px; height: 24px; place-items: center; margin-left: 5px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-family: var(--font-mono); font-size: 10px; vertical-align: middle; }
-.catalog-filters { display: flex; align-items: center; gap: 8px; }
+.catalog-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .catalog-category-filter { min-height: 37px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-input); color: var(--text); padding: 0 10px; font-size: 11px; }
+.weapon-rules-drawer { margin-bottom: 18px; border: 1px solid var(--line-soft); border-radius: var(--radius-md); background: var(--surface-alt); padding: 11px 14px; }
+.weapon-rules-drawer > summary { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; cursor: pointer; color: var(--text-secondary); font-size: 12px; font-weight: 600; }
+.weapon-rules-drawer > summary small { color: var(--subtle); font-family: var(--font-mono); font-size: 10px; font-weight: 400; }
+.weapon-rules-body { display: grid; gap: 12px; margin-top: 12px; border-top: 1px solid var(--line-soft); padding-top: 12px; }
+.weapon-rules-summary { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.weapon-rules-summary strong { color: var(--text); font-weight: 600; }
+.weapon-aspect-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.weapon-aspect-item { display: grid; gap: 4px; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--surface-deep); padding: 9px 11px; }
+.weapon-aspect-item strong { color: var(--accent); font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; }
+.weapon-aspect-item span { color: var(--muted); font-size: 10.5px; line-height: 1.5; }
 .item-grid { padding-top: 2px; }
 .item-card-content { padding: 17px 18px; }
 .item-avatar { border-color: var(--item-avatar-border); background: var(--item-avatar-bg); color: var(--blue); }
@@ -2256,8 +2266,9 @@ h2 { margin: 0; font-size: 23px; font-weight: 500; letter-spacing: -.04em; }
   .stat-card-note { display: none; }
   .section-heading { align-items: flex-start; flex-direction: column; }
   .search-box { width: 100%; }
-  .catalog-filters { width: 100%; }
-  .catalog-category-filter { flex: 0 0 auto; max-width: 42%; }
+  .catalog-filters { width: 100%; justify-content: flex-start; }
+  .catalog-filters .search-box { flex: 1 1 100%; }
+  .catalog-category-filter { flex: 1 1 140px; max-width: none; }
   .character-grid, .theme-grid, .theme-color-grid { grid-template-columns: 1fr; }
   .page-footer { flex-direction: column; gap: 7px; font-size: 7px; }
   .editor-form { padding: 21px 17px 18px; }

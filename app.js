@@ -114,6 +114,9 @@ const themesView = document.querySelector("#themes-view");
 const itemGrid = document.querySelector("#item-grid");
 const itemSearchInput = document.querySelector("#item-search");
 const itemCategoryFilter = document.querySelector("#item-category-filter");
+const itemSubgroupFilter = document.querySelector("#item-subgroup-filter");
+const itemSourceFilter = document.querySelector("#item-source-filter");
+const weaponAspectGrid = document.querySelector("#weapon-aspect-grid");
 const itemDialog = document.querySelector("#item-dialog");
 const itemForm = document.querySelector("#item-form");
 const itemNotice = document.querySelector("#item-notice");
@@ -230,7 +233,14 @@ function loadItems() {
     && (item.cyberGrade === undefined || ["A", "B", "C", "R"].includes(item.cyberGrade))
     && (item.cyberPoints === undefined || (Number.isInteger(item.cyberPoints) && item.cyberPoints >= 0 && item.cyberPoints <= 12))
     && (item.protection === undefined || typeof item.protection === "string")
-    && (item.skill === undefined || typeof item.skill === "string");
+    && (item.skill === undefined || typeof item.skill === "string")
+    && (item.group === undefined || typeof item.group === "string")
+    && (item.damage === undefined || typeof item.damage === "string")
+    && (item.range === undefined || typeof item.range === "string")
+    && (item.magazine === undefined || typeof item.magazine === "string")
+    && (item.ammoCost === undefined || typeof item.ammoCost === "string")
+    && (item.avHits === undefined || typeof item.avHits === "string")
+    && (item.aspects === undefined || typeof item.aspects === "string");
 
   if (!Array.isArray(parsed) || !parsed.every(isValidItem)) {
     throw new Error("Saved item data has an unexpected format. It was left unchanged.");
@@ -764,6 +774,14 @@ function renderCard(character) {
   if (derived && derived.effects.cyberArmor > 0) {
     armorSummary.push(`Subdermal/Cyber +${derived.effects.cyberArmor}`);
   }
+  const weaponSummary = (character.inventory || [])
+    .map((entry) => {
+      const item = getInventoryItem(entry.itemId);
+      if (!item || item.category !== "Weapons") return "";
+      const bits = [item.damage ? `${item.damage}` : "", item.range ? `${item.range}m` : ""].filter(Boolean);
+      return `${entry.quantity > 1 ? `${entry.quantity}× ` : ""}${item.name}${bits.length ? ` (${bits.join(", ")})` : ""}`;
+    })
+    .filter(Boolean);
   const healthLine = derived
     ? `<div class="character-vitals-line">
         <span>STA <strong>${derived.stamina}/${derived.maxStamina}</strong></span>
@@ -810,6 +828,7 @@ function renderCard(character) {
     ${healthLine}
     <div class="card-bottom"><span class="career-pill">${escapeHtml(career)}</span><span class="skill-count">${skillCount} skill${skillCount === 1 ? "" : "s"}</span></div>
     ${armorSummary.length ? `<div class="character-load">Protection: ${armorSummary.map(escapeHtml).join(" · ")}</div>` : ""}
+    ${weaponSummary.length ? `<div class="character-load">Weapons: ${weaponSummary.map(escapeHtml).join(" · ")}</div>` : ""}
     ${extraCardLine}
     <div class="character-load ${load.statusClass}">${load.used} / ${load.lightLimit} items · ${escapeHtml(load.label)}</div>
     <div class="card-actions">
@@ -872,7 +891,12 @@ function renderInventory() {
   availableItems.forEach((item) => {
     const option = document.createElement("option");
     option.value = item.id;
-    option.textContent = `${item.name}${item.category === "Armor" && item.protection ? ` · Protection ${item.protection}` : ""}`;
+    const optionSummary = item.category === "Armor" && item.protection
+      ? ` · Protection ${item.protection}`
+      : item.category === "Weapons"
+        ? [item.damage ? `Dmg ${item.damage}` : "", item.range ? `${item.range}m` : "", item.aspects || ""].filter(Boolean).map((s) => ` · ${s}`).join("")
+        : "";
+    option.textContent = `${item.name}${optionSummary}`;
     inventoryItemSelect.append(option);
   });
   inventoryItemSelect.value = availableItems.some((item) => item.id === previousSelection) ? previousSelection : "";
@@ -883,10 +907,13 @@ function renderInventory() {
     const name = item ? item.name : entry.name;
     const unitLoad = effectiveItemEncumbrance(entry);
     const canWear = entry.wornEncumbrance !== null;
+    const weaponMeta = item && item.category === "Weapons"
+      ? [item.damage ? `Dmg ${item.damage}` : "", item.range ? `Range ${item.range}` : "", item.aspects || ""].filter(Boolean).join(" · ")
+      : "";
     return `<article class="inventory-row">
       <div class="inventory-item-name">
         <strong>${escapeHtml(name)}</strong>
-        <small>${entry.category === "Cybernetics" ? `${entry.cyberPoints || 0} Cybernetic Point${entry.cyberPoints === 1 ? "" : "s"}` : `${unitLoad} item${unitLoad === 1 ? "" : "s"} each`}${entry.skill ? ` · ${escapeHtml(entry.skill)}` : ""}${item && item.protection ? ` · Protection ${escapeHtml(String(item.protection))}` : ""}</small>
+        <small>${entry.category === "Cybernetics" ? `${entry.cyberPoints || 0} Cybernetic Point${entry.cyberPoints === 1 ? "" : "s"}` : `${unitLoad} item${unitLoad === 1 ? "" : "s"} each`}${weaponMeta ? ` · ${escapeHtml(weaponMeta)}` : ""}${entry.skill ? ` · ${escapeHtml(entry.skill)}` : ""}${item && item.protection ? ` · Protection ${escapeHtml(String(item.protection))}` : ""}</small>
       </div>
       <label class="inventory-quantity-control">
         <span class="visually-hidden">Quantity of ${escapeHtml(name)}</span>
@@ -962,18 +989,73 @@ function removeInventoryItem(event) {
   renderInventory();
 }
 
+function renderWeaponAspectReference() {
+  if (!weaponAspectGrid || typeof WEAPON_ASPECT_DESCRIPTIONS === "undefined") return;
+  weaponAspectGrid.innerHTML = Object.entries(WEAPON_ASPECT_DESCRIPTIONS)
+    .map(([name, desc]) => `<div class="weapon-aspect-item"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(desc)}</span></div>`)
+    .join("");
+}
+
 function renderItems() {
   const query = itemSearchInput.value.trim().toLocaleLowerCase();
   const category = itemCategoryFilter.value;
+  const sourceFilter = itemSourceFilter ? itemSourceFilter.value : "";
   const catalog = getVisibleCatalogItems();
+
+  if (itemSubgroupFilter) {
+    const previousSubgroup = itemSubgroupFilter.value;
+    const subgroupCandidates = catalog
+      .filter((item) => (!category || item.category === category) && item.group)
+      .map((item) => item.group);
+    const subgroups = [...new Set(subgroupCandidates)];
+    itemSubgroupFilter.replaceChildren();
+    const allOpt = document.createElement("option");
+    allOpt.value = "";
+    allOpt.textContent = category === "Weapons" ? "All weapon types" : "All types";
+    itemSubgroupFilter.append(allOpt);
+    subgroups.forEach((groupName) => {
+      const opt = document.createElement("option");
+      opt.value = groupName;
+      opt.textContent = groupName;
+      itemSubgroupFilter.append(opt);
+    });
+    itemSubgroupFilter.hidden = !category || subgroups.length === 0;
+    itemSubgroupFilter.value = !itemSubgroupFilter.hidden && subgroups.includes(previousSubgroup) ? previousSubgroup : "";
+  }
+
+  const subgroup = itemSubgroupFilter && !itemSubgroupFilter.hidden ? itemSubgroupFilter.value : "";
   const filtered = catalog.filter((item) => {
-    const matchesQuery = [item.name, item.category, item.description, item.reference || ""].join(" ").toLocaleLowerCase().includes(query);
-    return matchesQuery && (!category || item.category === category);
+    const searchable = [
+      item.name,
+      item.category,
+      item.group || "",
+      item.damage || "",
+      item.range || "",
+      item.aspects || "",
+      item.skill || "",
+      item.description || "",
+      item.reference || ""
+    ].join(" ").toLocaleLowerCase();
+    const matchesQuery = searchable.includes(query);
+    const matchesCategory = !category || item.category === category;
+    const matchesSubgroup = !subgroup || item.group === subgroup;
+    const isBuiltIn = BUILT_IN_ITEM_IDS.has(item.id);
+    const matchesSource = !sourceFilter
+      || (sourceFilter === "builtin" && isBuiltIn)
+      || (sourceFilter === "custom" && !isBuiltIn);
+    return matchesQuery && matchesCategory && matchesSubgroup && matchesSource;
   });
+
   const itemEmptyState = document.querySelector("#item-empty-state");
   const itemNoResults = document.querySelector("#item-no-results");
+  const countBadge = document.querySelector("#catalog-count");
+  if (countBadge) {
+    countBadge.textContent = filtered.length === catalog.length
+      ? String(catalog.length)
+      : `${filtered.length}/${catalog.length}`;
+  }
 
-  itemEmptyState.hidden = catalog.length > 0 || query.length > 0 || category !== "";
+  itemEmptyState.hidden = catalog.length > 0 || query.length > 0 || category !== "" || sourceFilter !== "";
   itemNoResults.hidden = catalog.length === 0 || filtered.length > 0;
   itemGrid.hidden = filtered.length === 0;
   itemGrid.innerHTML = filtered.map(renderItemCard).join("");
@@ -1093,26 +1175,56 @@ function validateCharacteristics(showError = true) {
   return isValid;
 }
 
+function parseRollableDamage(damageText) {
+  const match = String(damageText || "").trim().match(/^(\d+)D([+-]\d+)?$/i);
+  if (!match) return null;
+  const count = Number(match[1]);
+  const mod = match[2] ? Number(match[2]) : 0;
+  if (!Number.isInteger(count) || count < 1 || count > 24) return null;
+  return { count, mod };
+}
+
+function getItemCategoryGlyph(category) {
+  return ({
+    Weapons: "⚔",
+    Armor: "◈",
+    Cybernetics: "✳",
+    Pharmaceuticals: "✚",
+    Robots: "⚙",
+    Vehicles: "⌁"
+  })[category] || "▤";
+}
+
 function renderItemCard(item) {
   const isBuiltIn = BUILT_IN_ITEM_IDS.has(item.id);
   const isPlayer = window.CampaignStore?.isPlayerView();
   const isHidden = window.CampaignStore?.isItemHiddenForPlayers(item);
   const cyberPoints = getCyberPointCost(item);
+  const dmgSpec = parseRollableDamage(item.damage);
   const details = [
     item.techLevel === "" ? "" : `TL ${escapeHtml(item.techLevel)}`,
     item.cost === "" ? "" : `Cr ${Number(item.cost).toLocaleString()}`,
+    item.damage ? `Dmg ${escapeHtml(item.damage)}` : "",
+    item.range ? `Range ${escapeHtml(item.range)}m` : "",
+    item.magazine ? `Mag ${escapeHtml(item.magazine)}` : "",
+    item.ammoCost ? `Ammo ${escapeHtml(item.ammoCost)}` : "",
+    item.avHits ? `${escapeHtml(item.avHits)} AV hits` : "",
     `${item.encumbrance ?? 1} item${item.encumbrance === 1 ? "" : "s"}`,
     item.cyberGrade ? `Grade ${escapeHtml(item.cyberGrade)} · ${cyberPoints} CP` : "",
     item.protection ? `Protection ${escapeHtml(String(item.protection))}` : "",
     item.skill ? escapeHtml(item.skill) : "",
-    item.capacityMultiplier > 1 ? `Capacity ×${item.capacityMultiplier} when worn` : ""
+    item.capacityMultiplier > 1 ? `Capacity ×${item.capacityMultiplier} when worn` : "",
+    item.aspects ? `Aspects: ${escapeHtml(item.aspects)}` : ""
   ].filter(Boolean);
+  const rollDmgBtn = dmgSpec
+    ? `<button class="text-button" type="button" data-roll-item-damage="${escapeHtml(item.id)}">Roll ${escapeHtml(item.damage)}</button>`
+    : "";
   return `<article class="character-card item-card ${!isPlayer && isHidden ? "is-gm-hidden-card" : ""}">
     <div class="item-card-content">
       <div class="card-top">
-        <span class="avatar item-avatar" aria-hidden="true">▤</span>
+        <span class="avatar item-avatar" aria-hidden="true">${getItemCategoryGlyph(item.category)}</span>
         <span class="item-title-group">
-          <span class="card-label">${escapeHtml(item.category.toLocaleUpperCase())}${isBuiltIn ? " · BUILT-IN" : ""}${!isPlayer && isHidden ? ` · <span class="gm-hidden-label">HIDDEN FROM PLAYERS</span>` : ""}</span>
+          <span class="card-label">${escapeHtml(item.category.toLocaleUpperCase())}${item.group ? ` · ${escapeHtml(item.group.toLocaleUpperCase())}` : ""}${isBuiltIn ? " · BUILT-IN" : ""}${!isPlayer && isHidden ? ` · <span class="gm-hidden-label">HIDDEN FROM PLAYERS</span>` : ""}</span>
           <strong class="character-name">${escapeHtml(item.name)}</strong>
         </span>
       </div>
@@ -1121,11 +1233,11 @@ function renderItemCard(item) {
         : "<span>No tech level or cost recorded</span>"}</div>
       ${item.description ? `<p class="item-description">${escapeHtml(item.description)}</p>` : ""}
       ${item.reference ? `<p class="item-reference">${escapeHtml(item.reference)}</p>` : ""}
-      ${item.group ? `<p class="item-reference">${escapeHtml(item.group)}</p>` : ""}
     </div>
     ${isBuiltIn
-      ? `<div class="card-actions"><span class="item-built-in-note">Catalog entry</span>${!isPlayer ? `<button class="text-button" type="button" data-toggle-item-hidden="${escapeHtml(item.id)}">${isHidden ? "Show to players" : "Hide from players"}</button>` : ""}</div>`
+      ? `<div class="card-actions"><span class="item-built-in-note">Catalog entry</span>${rollDmgBtn}${!isPlayer ? `<button class="text-button" type="button" data-toggle-item-hidden="${escapeHtml(item.id)}">${isHidden ? "Show to players" : "Hide from players"}</button>` : ""}</div>`
       : `<div class="card-actions">
+        ${rollDmgBtn}
         ${!isPlayer ? `<button class="text-button" type="button" data-toggle-item-hidden="${escapeHtml(item.id)}">${isHidden ? "Show to players" : "Hide from players"}</button>` : ""}
         <button class="text-button item-edit-button" type="button" data-edit-item="${escapeHtml(item.id)}">Edit</button>
         <button class="text-button" type="button" data-delete-item="${escapeHtml(item.id)}">Remove item</button>
@@ -1144,6 +1256,7 @@ function openItemEditor(item = null) {
   document.querySelector("#item-dialog-title").textContent = "Add item";
   document.querySelector("#item-cyber-grade-field").hidden = true;
   document.querySelector("#item-cyber-points-field").hidden = true;
+  document.querySelectorAll(".weapon-item-field").forEach((el) => { el.hidden = true; });
   const hiddenToggleRow = document.querySelector("#item-hidden-toggle-row");
   const hiddenInput = document.querySelector("#item-hidden-from-players");
   if (hiddenToggleRow) hiddenToggleRow.hidden = Boolean(window.CampaignStore?.isPlayerView());
@@ -1162,10 +1275,17 @@ function openItemEditor(item = null) {
     document.querySelector("#item-cyber-grade").value = item.cyberGrade || "";
     document.querySelector("#item-cyber-points").value = item.cyberPoints ?? "";
     document.querySelector("#item-worn-encumbrance").value = item.wornEncumbrance === undefined ? "" : String(item.wornEncumbrance);
+    document.querySelector("#item-group").value = item.group || "";
+    document.querySelector("#item-damage").value = item.damage || "";
+    document.querySelector("#item-range").value = item.range || "";
+    document.querySelector("#item-magazine").value = item.magazine || "";
+    document.querySelector("#item-ammo-cost").value = item.ammoCost || "";
+    document.querySelector("#item-av-hits").value = item.avHits || "";
+    document.querySelector("#item-aspects").value = item.aspects || "";
     document.querySelector("#item-description").value = item.description;
     if (hiddenInput) hiddenInput.checked = Boolean(item.hiddenFromPlayers);
   }
-  updateCyberneticItemFields();
+  updateCategoryItemFields();
   itemDialog.showModal();
   document.querySelector("#item-name").focus();
 }
@@ -1178,6 +1298,11 @@ function readItemForm() {
   const category = String(formData.get("category"));
   const cyberGrade = String(formData.get("cyberGrade") || "");
   const cyberPoints = formData.get("cyberPoints");
+  const isWeapon = category === "Weapons";
+  const optText = (key) => {
+    const val = String(formData.get(key) || "").trim();
+    return isWeapon && val ? val : undefined;
+  };
   const hiddenInput = document.querySelector("#item-hidden-from-players");
   return {
     id: String(formData.get("id") || crypto.randomUUID()),
@@ -1192,16 +1317,28 @@ function readItemForm() {
     skill: String(formData.get("skill")).trim(),
     cyberGrade: category === "Cybernetics" && cyberGrade ? cyberGrade : undefined,
     cyberPoints: category !== "Cybernetics" || cyberPoints === "" ? undefined : Number(cyberPoints),
+    group: optText("group"),
+    damage: optText("damage"),
+    range: optText("range"),
+    magazine: optText("magazine"),
+    ammoCost: optText("ammoCost"),
+    avHits: optText("avHits"),
+    aspects: optText("aspects"),
     hiddenFromPlayers: Boolean(hiddenInput?.checked),
     description: String(formData.get("description")).trim(),
     updatedAt: new Date().toISOString()
   };
 }
 
-function updateCyberneticItemFields() {
-  const isCybernetic = document.querySelector("#item-category").value === "Cybernetics";
+function updateCategoryItemFields() {
+  const category = document.querySelector("#item-category").value;
+  const isCybernetic = category === "Cybernetics";
+  const isWeapon = category === "Weapons";
   document.querySelector("#item-cyber-grade-field").hidden = !isCybernetic;
   document.querySelector("#item-cyber-points-field").hidden = !isCybernetic;
+  document.querySelectorAll(".weapon-item-field").forEach((el) => {
+    el.hidden = !isWeapon;
+  });
 }
 
 function saveItem(event) {
@@ -5542,10 +5679,34 @@ document.querySelector("#empty-add-item-button").addEventListener("click", () =>
 document.querySelector("#close-item-dialog-button").addEventListener("click", () => itemDialog.close());
 document.querySelector("#cancel-item-dialog-button").addEventListener("click", () => itemDialog.close());
 itemForm.addEventListener("submit", saveItem);
-document.querySelector("#item-category").addEventListener("change", updateCyberneticItemFields);
+document.querySelector("#item-category").addEventListener("change", updateCategoryItemFields);
 itemSearchInput.addEventListener("input", renderItems);
 itemCategoryFilter.addEventListener("change", renderItems);
+if (itemSubgroupFilter) itemSubgroupFilter.addEventListener("change", renderItems);
+if (itemSourceFilter) itemSourceFilter.addEventListener("change", renderItems);
 itemGrid.addEventListener("click", (event) => {
+  const rollButton = event.target.closest("[data-roll-item-damage]");
+  if (rollButton) {
+    const item = allItems().find((entry) => entry.id === rollButton.dataset.rollItemDamage);
+    const dmgSpec = item ? parseRollableDamage(item.damage) : null;
+    if (item && dmgSpec) {
+      const dice = Array.from({ length: dmgSpec.count }, () => Math.floor(Math.random() * 6) + 1);
+      const total = dice.reduce((sum, die) => sum + die, 0) + dmgSpec.mod;
+      const summary = `${item.name} damage (${item.damage}): [${dice.join("+")}]${dmgSpec.mod ? (dmgSpec.mod > 0 ? `+${dmgSpec.mod}` : dmgSpec.mod) : ""} = ${total}`;
+      showNotice(summary, false, false, itemNotice);
+      window.CampaignStore?.publishRoll({
+        source: "weapon",
+        actorName: item.name,
+        formula: `${item.damage}${item.aspects ? ` (${item.aspects})` : ""}`,
+        dice,
+        modifier: dmgSpec.mod,
+        total,
+        outcome: item.aspects ? `Damage ${total} · ${item.aspects}` : `Damage ${total}`,
+        summary
+      });
+    }
+    return;
+  }
   const toggleButton = event.target.closest("[data-toggle-item-hidden]");
   if (toggleButton) {
     const id = toggleButton.dataset.toggleItemHidden;
@@ -6161,6 +6322,7 @@ if (itemStorageError) {
   document.querySelector("#empty-add-item-button").disabled = true;
 }
 
+renderWeaponAspectReference();
 render();
 if (storageError) {
   showNotice(`Saved data could not be loaded: ${storageError.message}`, true, true);
