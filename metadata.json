@@ -1,0 +1,6 @@
+{
+  "name": "Wayfarer — Cepheus Deluxe Character Desk",
+  "description": "Local-first character, equipment, and starship campaign desk for Cepheus Deluxe with multi-theme support and theme studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

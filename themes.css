@@ -1,0 +1,663 @@
+/*
+ * Wayfarer Theme Registry
+ * Each theme overrides semantic CSS custom properties on :root[data-theme="..."].
+ * Adding a new built-in theme only requires adding a [data-theme="..."] block here
+ * and registering its metadata in themes.js.
+ */
+
+/* 1. Frontier Olive (Original Default) */
+:root[data-theme="frontier"] {
+  color-scheme: dark;
+}
+
+/* 2. Nostromo Amber — Cassette-futurism CRT terminal */
+:root[data-theme="amber-crt"] {
+  color-scheme: dark;
+  --page: #0e0c09;
+  --page-glow: rgb(224 148 48 / 9%);
+  --sidebar: #110e0a;
+  --surface: #18140f;
+  --surface-alt: #13100c;
+  --surface-input: #16120d;
+  --surface-deep: #0f0c09;
+  --surface-raised: #201a13;
+  --surface-active: #251e15;
+  --surface-hover: #2a2117;
+  --surface-quiet-hover: #1b1610;
+  --card-gradient: linear-gradient(150deg, #1b1610, #14100b);
+  --stat-gradient: linear-gradient(120deg, #1b1610, #15110c);
+  --empty-glow: rgb(235 162 60 / 10%);
+  --empty-ring: rgb(196 130 42 / 12%);
+  --empty-inset: rgb(245 176 65 / 12%);
+  --empty-border: #4a3a23;
+  --empty-orbit-border: #634d2e;
+
+  --line: #34291c;
+  --line-soft: #271f15;
+  --line-strong: #6e5534;
+  --line-focus: #b38443;
+  --input-border: #3c3021;
+  --readonly-bg: #15120d;
+  --readonly-border: #2c2318;
+
+  --text: #f5ebd8;
+  --text-strong: #faf2e2;
+  --text-value: #eedfc4;
+  --text-secondary: #dccab0;
+  --text-label: #cdba9f;
+  --text-meta: #c1ae93;
+  --muted: #ab987d;
+  --subtle: #7f6f58;
+  --placeholder: #72634e;
+  --icon-muted: #938067;
+  --divider-muted: #52432f;
+
+  --green: #f5b041;
+  --green-strong: #e39a2b;
+  --accent: #f5b041;
+  --accent-strong: #e39a2b;
+  --accent-hover: #ffbe59;
+  --accent-ink: #1a1207;
+  --accent-glow: rgb(245 176 65 / 42%);
+  --accent-surface: #271e11;
+  --accent-border: #694e26;
+  --accent-nav-border: #554022;
+  --accent-text: #fbd693;
+  --accent-soft-ink: #cfa054;
+  --pill-bg: #261e13;
+  --pill-border: #4a3a23;
+  --pill-text: #ecd3a6;
+
+  --amber: #f29559;
+  --blue: #7dc4bd;
+  --danger: #f08072;
+  --danger-strong: #ff9c8f;
+  --danger-bg: #2b1815;
+  --danger-injury-bg: #231412;
+  --danger-death-bg: #321916;
+  --danger-border: #723b32;
+  --danger-injury-border: #7a3c33;
+  --danger-text: #f4b6ad;
+  --danger-detail: #f2bfae;
+  --ironman-ink: #f3c98b;
+
+  --avatar-border: #684f2c;
+  --avatar-bg: radial-gradient(circle at 30% 20%, #4e3b1f, #261d10 68%);
+  --avatar-ink: #f7d392;
+  --brand-bg: linear-gradient(145deg, #332615, #1b140b);
+  --item-avatar-border: #385c57;
+  --item-avatar-bg: linear-gradient(145deg, #1f3633, #13211f);
+  --ship-avatar-border: #684f2c;
+  --ship-avatar-bg: linear-gradient(145deg, #3b2c17, #1f170c);
+  --life-event-border: #544128;
+  --life-event-bg: #17130d;
+
+  --dialog-bg: #16120d;
+  --dialog-border: #3d3121;
+  --dialog-backdrop: rgb(8 6 3 / 78%);
+  --dialog-shadow: 0 24px 100px rgb(0 0 0 / 65%);
+  --sticky-bg: #1a150f;
+  --sticky-shadow: 0 -12px 24px rgb(6 5 3 / 75%);
+
+  --font-display: "Outfit", "Segoe UI", sans-serif;
+  --font-body: "DM Sans", "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", Consolas, monospace;
+
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 5px;
+  --radius-xl: 6px;
+  --radius-dialog: 6px;
+}
+
+/* 3. Orbital Bridge — Naval Command Slate */
+:root[data-theme="orbital-bridge"] {
+  color-scheme: dark;
+  --page: #0b111a;
+  --page-glow: rgb(56 156 214 / 11%);
+  --sidebar: #0d1420;
+  --surface: #131d2c;
+  --surface-alt: #101825;
+  --surface-input: #121b29;
+  --surface-deep: #0c131e;
+  --surface-raised: #172336;
+  --surface-active: #19293e;
+  --surface-hover: #1e2f47;
+  --surface-quiet-hover: #162132;
+  --card-gradient: linear-gradient(150deg, #162233, #101826);
+  --stat-gradient: linear-gradient(120deg, #162234, #111a28);
+  --empty-glow: rgb(74 179 235 / 11%);
+  --empty-ring: rgb(68 148 201 / 12%);
+  --empty-inset: rgb(94 212 243 / 12%);
+  --empty-border: #2b425c;
+  --empty-orbit-border: #395a7d;
+
+  --line: #233349;
+  --line-soft: #1b2739;
+  --line-strong: #405c80;
+  --line-focus: #58a6d6;
+  --input-border: #283a52;
+  --readonly-bg: #101826;
+  --readonly-border: #213045;
+
+  --text: #eaf2fb;
+  --text-strong: #f2f7fd;
+  --text-value: #d7e5f5;
+  --text-secondary: #c1d2e5;
+  --text-label: #b0c3d9;
+  --text-meta: #a3b6cd;
+  --muted: #8ea3bc;
+  --subtle: #667b94;
+  --placeholder: #5a6f87;
+  --icon-muted: #768ca6;
+  --divider-muted: #384c66;
+
+  --green: #5ed4f3;
+  --green-strong: #40bfe0;
+  --accent: #5ed4f3;
+  --accent-strong: #40bfe0;
+  --accent-hover: #82e0f8;
+  --accent-ink: #071924;
+  --accent-glow: rgb(94 212 243 / 40%);
+  --accent-surface: #132839;
+  --accent-border: #2e5d7a;
+  --accent-nav-border: #264d69;
+  --accent-text: #baefff;
+  --accent-soft-ink: #6eb8d6;
+  --pill-bg: #17283b;
+  --pill-border: #2c4966;
+  --pill-text: #bee6f7;
+
+  --amber: #f0c46c;
+  --blue: #9bb4f5;
+  --danger: #f08a8a;
+  --danger-strong: #ffa6a6;
+  --danger-bg: #2b181d;
+  --danger-injury-bg: #221419;
+  --danger-death-bg: #331920;
+  --danger-border: #6e3943;
+  --danger-injury-border: #753a46;
+  --danger-text: #f5b8bf;
+  --danger-detail: #f2c0c4;
+  --ironman-ink: #f0c980;
+
+  --avatar-border: #355d7a;
+  --avatar-bg: radial-gradient(circle at 30% 20%, #264866, #142638 68%);
+  --avatar-ink: #beefff;
+  --brand-bg: linear-gradient(145deg, #1b364f, #0f1d2c);
+  --item-avatar-border: #40507a;
+  --item-avatar-bg: linear-gradient(145deg, #212c47, #141b2c);
+  --ship-avatar-border: #355d7a;
+  --ship-avatar-bg: linear-gradient(145deg, #1c3a52, #112233);
+  --life-event-border: #324a66;
+  --life-event-bg: #111b29;
+
+  --dialog-bg: #121c2a;
+  --dialog-border: #2a3e57;
+  --dialog-backdrop: rgb(4 9 16 / 78%);
+  --dialog-shadow: 0 24px 100px rgb(0 0 0 / 60%);
+  --sticky-bg: #142030;
+  --sticky-shadow: 0 -12px 24px rgb(4 9 16 / 75%);
+
+  --font-display: "Plus Jakarta Sans", "Segoe UI", sans-serif;
+  --font-body: "Plus Jakarta Sans", "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", Consolas, monospace;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-dialog: 12px;
+}
+
+/* 4. Red Horizon — Industrial Crimson & Gunmetal */
+:root[data-theme="red-horizon"] {
+  color-scheme: dark;
+  --page: #120d0e;
+  --page-glow: rgb(209 72 65 / 11%);
+  --sidebar: #140e10;
+  --surface: #1d1416;
+  --surface-alt: #171012;
+  --surface-input: #1a1214;
+  --surface-deep: #110b0d;
+  --surface-raised: #261a1d;
+  --surface-active: #2c1c20;
+  --surface-hover: #312024;
+  --surface-quiet-hover: #211619;
+  --card-gradient: linear-gradient(150deg, #211619, #171012);
+  --stat-gradient: linear-gradient(120deg, #211619, #181113);
+  --empty-glow: rgb(224 92 80 / 10%);
+  --empty-ring: rgb(191 75 68 / 12%);
+  --empty-inset: rgb(242 109 91 / 12%);
+  --empty-border: #4d2e32;
+  --empty-orbit-border: #663b40;
+
+  --line: #362327;
+  --line-soft: #291a1d;
+  --line-strong: #6e4249;
+  --line-focus: #c96256;
+  --input-border: #3f292d;
+  --readonly-bg: #161011;
+  --readonly-border: #2e1e21;
+
+  --text: #f5ebec;
+  --text-strong: #faf2f3;
+  --text-value: #edd9db;
+  --text-secondary: #d9c3c6;
+  --text-label: #cbb2b6;
+  --text-meta: #bca4a8;
+  --muted: #a68e92;
+  --subtle: #7c6569;
+  --placeholder: #6e595d;
+  --icon-muted: #8f777b;
+  --divider-muted: #52383d;
+
+  --green: #f27461;
+  --green-strong: #de5b47;
+  --accent: #f27461;
+  --accent-strong: #de5b47;
+  --accent-hover: #ff8e7d;
+  --accent-ink: #1f0a07;
+  --accent-glow: rgb(242 116 97 / 42%);
+  --accent-surface: #2e1918;
+  --accent-border: #733c38;
+  --accent-nav-border: #592e2e;
+  --accent-text: #ffcabf;
+  --accent-soft-ink: #d47a6c;
+  --pill-bg: #2b1b1d;
+  --pill-border: #4f3135;
+  --pill-text: #f0c5c0;
+
+  --amber: #e8b85a;
+  --blue: #85bed9;
+  --danger: #ff8f85;
+  --danger-strong: #ffaba3;
+  --danger-bg: #311718;
+  --danger-injury-bg: #271314;
+  --danger-death-bg: #3b1719;
+  --danger-border: #853b3b;
+  --danger-injury-border: #8c3c3c;
+  --danger-text: #ffc2bc;
+  --danger-detail: #f7c7be;
+  --ironman-ink: #f0c27d;
+
+  --avatar-border: #6e3d3a;
+  --avatar-bg: radial-gradient(circle at 30% 20%, #522926, #291416 68%);
+  --avatar-ink: #ffc9bf;
+  --brand-bg: linear-gradient(145deg, #381d1d, #1c0f11);
+  --item-avatar-border: #3b5866;
+  --item-avatar-bg: linear-gradient(145deg, #21343d, #152126);
+  --ship-avatar-border: #6e3d3a;
+  --ship-avatar-bg: linear-gradient(145deg, #42201f, #221213);
+  --life-event-border: #593538;
+  --life-event-bg: #191113;
+
+  --dialog-bg: #181113;
+  --dialog-border: #422b2f;
+  --dialog-backdrop: rgb(10 4 6 / 78%);
+  --dialog-shadow: 0 24px 100px rgb(0 0 0 / 65%);
+  --sticky-bg: #1d1416;
+  --sticky-shadow: 0 -12px 24px rgb(8 4 5 / 75%);
+
+  --font-display: "Barlow Condensed", "Space Grotesk", sans-serif;
+  --font-body: "DM Sans", "Segoe UI", sans-serif;
+  --font-mono: "DM Mono", Consolas, monospace;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 8px;
+  --radius-dialog: 10px;
+}
+
+/* 5. Subsector Atlas — Crisp Daylight Chartroom (Light) */
+:root[data-theme="subsector-atlas"] {
+  color-scheme: light;
+  --page: #f3f1eb;
+  --page-glow: rgb(20 108 83 / 6%);
+  --sidebar: #ebe8e0;
+  --surface: #ffffff;
+  --surface-alt: #f7f5f0;
+  --surface-input: #ffffff;
+  --surface-deep: #ffffff;
+  --surface-raised: #eeebe2;
+  --surface-active: #dfece6;
+  --surface-hover: #e5e2d9;
+  --surface-quiet-hover: #e7e4dc;
+  --card-gradient: linear-gradient(160deg, #ffffff, #faf9f5);
+  --stat-gradient: linear-gradient(120deg, #ffffff, #f8f6f1);
+  --empty-glow: rgb(20 108 83 / 6%);
+  --empty-ring: rgb(20 108 83 / 10%);
+  --empty-inset: rgb(20 108 83 / 8%);
+  --empty-border: #c5bfb2;
+  --empty-orbit-border: #8ab4a5;
+
+  --line: #d6d1c6;
+  --line-soft: #e4dfd5;
+  --line-strong: #9c9689;
+  --line-focus: #146c53;
+  --input-border: #c9c3b6;
+  --readonly-bg: #f1eee7;
+  --readonly-border: #dcd7cc;
+
+  --text: #191c18;
+  --text-strong: #111410;
+  --text-value: #1c241e;
+  --text-secondary: #2e342c;
+  --text-label: #3a4038;
+  --text-meta: #494f46;
+  --muted: #565c53;
+  --subtle: #666b61;
+  --placeholder: #7c8077;
+  --icon-muted: #5d6359;
+  --divider-muted: #b8b2a6;
+
+  --green: #146c53;
+  --green-strong: #105843;
+  --accent: #146c53;
+  --accent-strong: #105843;
+  --accent-hover: #0e523f;
+  --accent-ink: #ffffff;
+  --accent-glow: rgb(20 108 83 / 28%);
+  --accent-surface: #e3f1ec;
+  --accent-border: #8abfb0;
+  --accent-nav-border: #a3ccbf;
+  --accent-text: #0d4a39;
+  --accent-soft-ink: #1a7a5f;
+  --pill-bg: #e5efe9;
+  --pill-border: #b6d1c6;
+  --pill-text: #144d3c;
+
+  --amber: #995314;
+  --blue: #1c5e85;
+  --danger: #b42318;
+  --danger-strong: #911b12;
+  --danger-bg: #fcebe9;
+  --danger-injury-bg: #fdf1ef;
+  --danger-death-bg: #fae1de;
+  --danger-border: #e5a39c;
+  --danger-injury-border: #de968e;
+  --danger-text: #8a1b12;
+  --danger-detail: #7a1f17;
+  --ironman-ink: #8a4b0f;
+
+  --avatar-border: #9bc2b5;
+  --avatar-bg: linear-gradient(145deg, #e0efe9, #cde2d9);
+  --avatar-ink: #0f523e;
+  --brand-bg: linear-gradient(145deg, #dfede7, #cce0d7);
+  --item-avatar-border: #9cb9cc;
+  --item-avatar-bg: linear-gradient(145deg, #e1ecf5, #d0e0ed);
+  --ship-avatar-border: #9bc2b5;
+  --ship-avatar-bg: linear-gradient(145deg, #e0efe9, #cde2d9);
+  --life-event-border: #d5cfc2;
+  --life-event-bg: #f5f2ea;
+
+  --dialog-bg: #ffffff;
+  --dialog-border: #cfc9bc;
+  --dialog-backdrop: rgb(24 27 23 / 42%);
+  --dialog-shadow: 0 24px 80px rgb(22 25 20 / 22%);
+  --sticky-bg: #f8f7f3;
+  --sticky-shadow: 0 -10px 24px rgb(30 32 26 / 10%);
+
+  --font-display: "Space Grotesk", "Segoe UI", sans-serif;
+  --font-body: "DM Sans", "Segoe UI", sans-serif;
+  --font-mono: "DM Mono", Consolas, monospace;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 10px;
+  --radius-dialog: 12px;
+}
+
+/* 6. Imperial Ledger — Archival Parchment & Garnet (Light) */
+:root[data-theme="imperial-ledger"] {
+  color-scheme: light;
+  --page: #f7f2e7;
+  --page-glow: rgb(139 38 53 / 5%);
+  --sidebar: #efe8da;
+  --surface: #fffdf8;
+  --surface-alt: #f5efe2;
+  --surface-input: #fffdf8;
+  --surface-deep: #fffcf5;
+  --surface-raised: #ebe2d0;
+  --surface-active: #f2e1e3;
+  --surface-hover: #ece3d2;
+  --surface-quiet-hover: #eae1cf;
+  --card-gradient: linear-gradient(160deg, #fffdf8, #f9f4e9);
+  --stat-gradient: linear-gradient(120deg, #fffdf8, #f7f1e4);
+  --empty-glow: rgb(139 38 53 / 6%);
+  --empty-ring: rgb(139 38 53 / 9%);
+  --empty-inset: rgb(139 38 53 / 7%);
+  --empty-border: #cfc4b0;
+  --empty-orbit-border: #bf9299;
+
+  --line: #d9ceba;
+  --line-soft: #e6dccb;
+  --line-strong: #a3957f;
+  --line-focus: #8b2635;
+  --input-border: #ccc0aa;
+  --readonly-bg: #f2ebdc;
+  --readonly-border: #ded4c1;
+
+  --text: #1f1a17;
+  --text-strong: #14100e;
+  --text-value: #2b221e;
+  --text-secondary: #382e28;
+  --text-label: #453a33;
+  --text-meta: #52463e;
+  --muted: #5e5148;
+  --subtle: #6e6056;
+  --placeholder: #85776c;
+  --icon-muted: #695a4f;
+  --divider-muted: #bfb29d;
+
+  --green: #8b2635;
+  --green-strong: #731d2a;
+  --accent: #8b2635;
+  --accent-strong: #731d2a;
+  --accent-hover: #701c28;
+  --accent-ink: #fffaf7;
+  --accent-glow: rgb(139 38 53 / 28%);
+  --accent-surface: #f7e8ea;
+  --accent-border: #d4a3aa;
+  --accent-nav-border: #d9afb5;
+  --accent-text: #6b1a26;
+  --accent-soft-ink: #993544;
+  --pill-bg: #f3e4e6;
+  --pill-border: #d9b8bd;
+  --pill-text: #6e1c28;
+
+  --amber: #8a5a10;
+  --blue: #245673;
+  --danger: #b42318;
+  --danger-strong: #911b12;
+  --danger-bg: #fcebe9;
+  --danger-injury-bg: #fdf1ef;
+  --danger-death-bg: #fae1de;
+  --danger-border: #e5a39c;
+  --danger-injury-border: #de968e;
+  --danger-text: #8a1b12;
+  --danger-detail: #7a1f17;
+  --ironman-ink: #824d0b;
+
+  --avatar-border: #cfa4aa;
+  --avatar-bg: linear-gradient(145deg, #f5e6e8, #ebd3d6);
+  --avatar-ink: #6e1c28;
+  --brand-bg: linear-gradient(145deg, #f4e4e6, #e8cfd3);
+  --item-avatar-border: #a6bfce;
+  --item-avatar-bg: linear-gradient(145deg, #e6eff5, #d5e3ec);
+  --ship-avatar-border: #cfa4aa;
+  --ship-avatar-bg: linear-gradient(145deg, #f5e6e8, #ebd3d6);
+  --life-event-border: #d9cbb3;
+  --life-event-bg: #f5eee0;
+
+  --dialog-bg: #fffdf8;
+  --dialog-border: #d1c5b0;
+  --dialog-backdrop: rgb(28 22 18 / 42%);
+  --dialog-shadow: 0 24px 80px rgb(31 24 18 / 22%);
+  --sticky-bg: #faf5ea;
+  --sticky-shadow: 0 -10px 24px rgb(31 24 18 / 10%);
+
+  --font-display: "Fraunces", Georgia, serif;
+  --font-body: "Plus Jakarta Sans", "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", Consolas, monospace;
+
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 9px;
+  --radius-xl: 10px;
+  --radius-dialog: 12px;
+}
+
+/* 7. Cerberus — Tactical HUD */
+:root[data-theme="cerberus"] {
+  color-scheme: dark;
+  --page: #120b08;
+  --page-glow: rgb(194 94 36 / 12%);
+  --sidebar: #160f0b;
+  --surface: #1e140e;
+  --surface-alt: #18100c;
+  --surface-input: #1b120d;
+  --surface-deep: #110a07;
+  --surface-raised: #291a12;
+  --surface-active: #1b2e17;
+  --surface-hover: #3b2418;
+  --surface-quiet-hover: #241710;
+  --card-gradient: linear-gradient(155deg, #241710, #160f0a);
+  --stat-gradient: linear-gradient(125deg, #22160f, #170f0b);
+  --empty-glow: rgb(238 138 62 / 11%);
+  --empty-ring: rgb(194 94 36 / 14%);
+  --empty-inset: rgb(242 198 109 / 10%);
+  --empty-border: #59331c;
+  --empty-orbit-border: #8c4d26;
+
+  --line: #4b2b18;
+  --line-soft: #361f12;
+  --line-strong: #8c4d26;
+  --line-focus: #8ce66b;
+  --input-border: #54311c;
+  --readonly-bg: #17100c;
+  --readonly-border: #3d2415;
+
+  --text: #f5e6cc;
+  --text-strong: #ffe0a3;
+  --text-value: #f2dcb4;
+  --text-secondary: #dec59f;
+  --text-label: #d4b890;
+  --text-meta: #c9ad8a;
+  --muted: #b89a78;
+  --subtle: #9a7e5f;
+  --placeholder: #7d6349;
+  --icon-muted: #a38667;
+  --divider-muted: #5c3822;
+
+  --green: #8ce66b;
+  --green-strong: #6ec94d;
+  --selection: #8ce66b;
+  --selection-strong: #6ec94d;
+  --selection-surface: #1b2e17;
+  --selection-border: #5ca847;
+  --selection-text: #c8f5b8;
+  --accent: #ee8a3e;
+  --accent-strong: #d97329;
+  --accent-hover: #ffa35c;
+  --accent-ink: #1a0d05;
+  --accent-glow: rgb(238 138 62 / 40%);
+  --accent-surface: #331c0f;
+  --accent-border: #8a4a22;
+  --accent-nav-border: #5ca847;
+  --accent-text: #ffd7b0;
+  --accent-soft-ink: #e0985c;
+  --pill-bg: #2e1b10;
+  --pill-border: #63381d;
+  --pill-text: #f5d8b3;
+
+  --amber: #f2c66d;
+  --blue: #8ab0cc;
+  --danger: #f07160;
+  --danger-strong: #ff8e7e;
+  --danger-bg: #301512;
+  --danger-injury-bg: #26110e;
+  --danger-death-bg: #381713;
+  --danger-border: #7d362d;
+  --danger-injury-border: #853a30;
+  --danger-text: #f7b8ae;
+  --danger-detail: #f5c3b5;
+  --ironman-ink: #f2c66d;
+
+  --avatar-border: #854924;
+  --avatar-bg: radial-gradient(circle at 30% 20%, #5c3116, #29160b 70%);
+  --avatar-ink: #ffe0a3;
+  --brand-bg: linear-gradient(145deg, #3d2110, #1f1108);
+  --item-avatar-border: #4a667d;
+  --item-avatar-bg: linear-gradient(145deg, #243340, #162029);
+  --ship-avatar-border: #854924;
+  --ship-avatar-bg: linear-gradient(145deg, #472713, #241309);
+  --life-event-border: #693b1f;
+  --life-event-bg: #1b110b;
+
+  --dialog-bg: #18100c;
+  --dialog-border: #59331c;
+  --dialog-backdrop: rgb(10 6 4 / 82%);
+  --dialog-shadow: 0 24px 100px rgb(0 0 0 / 72%);
+  --sticky-bg: #1c120d;
+  --sticky-shadow: 0 -12px 24px rgb(8 4 2 / 78%);
+
+  --font-display: "Orbitron", "Outfit", sans-serif;
+  --font-body: "DM Sans", "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", Consolas, monospace;
+
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 5px;
+  --radius-dialog: 5px;
+}
+
+:root[data-theme="cerberus"] ::selection {
+  background: var(--selection-surface);
+  color: var(--selection-text);
+}
+
+:root[data-theme="cerberus"] .nav-item.active {
+  border-color: var(--selection-border);
+  background: var(--selection-surface);
+  color: var(--selection);
+}
+
+:root[data-theme="cerberus"] .nav-item.active .nav-icon,
+:root[data-theme="cerberus"] .stat-icon-green,
+:root[data-theme="cerberus"] .character-load.load-light,
+:root[data-theme="cerberus"] .skill-check-result,
+:root[data-theme="cerberus"] .jump-ops-step-result[data-outcome="success"],
+:root[data-theme="cerberus"] .theme-card.is-active .theme-card-meta-active {
+  color: var(--selection);
+}
+
+:root[data-theme="cerberus"] .theme-filter-tab.active {
+  border-color: var(--selection-border);
+  background: var(--selection-surface);
+  color: var(--selection);
+}
+
+:root[data-theme="cerberus"] .theme-card.is-active {
+  border-color: var(--selection-border);
+  box-shadow: 0 0 0 1px rgb(140 230 107 / 22%);
+}
+
+:root[data-theme="cerberus"] .custom-characteristics-toggle input,
+:root[data-theme="cerberus"] .event-check-option input,
+:root[data-theme="cerberus"] .skill-advantage-toggle input,
+:root[data-theme="cerberus"] .inventory-worn-control input,
+:root[data-theme="cerberus"] .field-check input {
+  accent-color: var(--selection-strong);
+}
+
+:root[data-theme="cerberus"] :focus-visible {
+  outline-color: var(--selection);
+}
+
+.theme-card[data-theme-card="cerberus"] .theme-preview-bar.is-accent {
+  background: #8ce66b !important;
+}

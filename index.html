@@ -1,0 +1,1406 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101512">
+    <title>Wayfarer — Cepheus Deluxe Character Desk</title>
+    <meta name="description" content="Local-first character, equipment, and starship campaign desk for Cepheus Deluxe with multi-theme support and theme studio.">
+    <meta property="og:title" content="Wayfarer — Cepheus Deluxe Character Desk">
+    <meta property="og:description" content="Local-first character, equipment, and starship campaign desk for Cepheus Deluxe with multi-theme support and theme studio.">
+    <meta property="og:type" content="website">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,500;9..144,600&family=IBM+Plex+Mono:wght@400;500&family=JetBrains+Mono:wght@400;500&family=Orbitron:wght@500;600;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+    <script>
+      (() => {
+        try {
+          if (window.crypto && typeof window.crypto.randomUUID !== "function") {
+            Object.defineProperty(window.crypto, "randomUUID", {
+              configurable: true,
+              value: () => {
+                const bytes = new Uint8Array(16);
+                if (typeof window.crypto.getRandomValues === "function") {
+                  window.crypto.getRandomValues(bytes);
+                } else {
+                  for (let i = 0; i < 16; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+                }
+                bytes[6] = (bytes[6] & 0x0f) | 0x40;
+                bytes[8] = (bytes[8] & 0x3f) | 0x80;
+                const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0"));
+                return `${hex.slice(0, 4).join("")}-${hex.slice(4, 6).join("")}-${hex.slice(6, 8).join("")}-${hex.slice(8, 10).join("")}-${hex.slice(10, 16).join("")}`;
+              }
+            });
+          }
+        } catch {}
+        try {
+          const savedId = window.localStorage.getItem("wayfarer.theme.v1") || "frontier";
+          document.documentElement.setAttribute("data-theme", savedId);
+          const customCss = window.localStorage.getItem("wayfarer.activeCustomThemeCss.v1");
+          if (customCss) {
+            const styleEl = document.createElement("style");
+            styleEl.id = "wayfarer-custom-theme-vars";
+            styleEl.textContent = customCss;
+            document.head.appendChild(styleEl);
+          }
+        } catch {}
+      })();
+    </script>
+    <link rel="stylesheet" href="./styles.css">
+    <link rel="stylesheet" href="./themes.css">
+    <script src="./built-in-items.js" defer></script>
+    <script src="./career-data.js" defer></script>
+    <script src="./trait-data.js" defer></script>
+    <script src="./skills-data.js" defer></script>
+    <script src="./ship-data.js" defer></script>
+    <script src="./campaign-store.js" defer></script>
+    <script src="./ship-builder.js" defer></script>
+    <script src="./app.js" defer></script>
+    <script src="./jump-rules.js" defer></script>
+    <script src="./jump-view.js" defer></script>
+    <script src="./campaign-ui.js" defer></script>
+    <script src="./themes.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="Main navigation">
+        <a class="brand" href="#" aria-label="Wayfarer home">
+          <span class="brand-mark" aria-hidden="true">W</span>
+          <span class="brand-copy">
+            <strong>WAYFARER</strong>
+            <small>CEPHEUS DELUXE DESK</small>
+          </span>
+        </a>
+
+        <div class="sidebar-campaign-widget">
+          <div class="sidebar-campaign-head">
+            <span class="nav-label">ACTIVE CAMPAIGN</span>
+            <button class="text-button" id="sidebar-campaign-new" type="button" title="Manage or create campaign">+ New</button>
+          </div>
+          <label class="visually-hidden" for="campaign-switcher-select">Select active campaign</label>
+          <select id="campaign-switcher-select" class="sidebar-campaign-select"></select>
+          <p class="sidebar-campaign-meta" id="sidebar-campaign-meta">Frontier Subsector · 1105-001</p>
+        </div>
+
+        <div class="perspective-switch" role="group" aria-label="Workspace view perspective">
+          <button class="perspective-btn active" id="view-mode-gm" type="button" data-set-view-mode="gm" aria-pressed="true">GM View</button>
+          <button class="perspective-btn" id="view-mode-player" type="button" data-set-view-mode="player" aria-pressed="false">Player View</button>
+        </div>
+
+        <p class="nav-label">WORKSPACE</p>
+        <nav class="main-nav">
+          <button class="nav-item" id="active-nav-button" type="button">
+            <span class="nav-icon" aria-hidden="true">⌖</span>
+            <span>Active desk</span>
+            <span class="nav-count" id="nav-active-count">0</span>
+          </button>
+          <button class="nav-item" id="campaign-nav-button" type="button">
+            <span class="nav-icon" aria-hidden="true">☰</span>
+            <span>Campaign &amp; log</span>
+            <span class="nav-count" id="nav-session-count">0</span>
+          </button>
+          <button class="nav-item active" id="characters-nav-button" type="button" aria-current="page">
+            <span class="nav-icon" aria-hidden="true">◈</span>
+            <span>Characters</span>
+            <span class="nav-count" id="nav-character-count">0</span>
+          </button>
+          <button class="nav-item" id="items-nav-button" type="button">
+            <span class="nav-icon" aria-hidden="true">▤</span>
+            <span>Items</span>
+            <span class="nav-count" id="nav-item-count">0</span>
+          </button>
+          <button class="nav-item" id="ships-nav-button" type="button">
+            <span class="nav-icon" aria-hidden="true">⌁</span>
+            <span>Ships</span>
+            <span class="nav-count" id="nav-ship-count">0</span>
+          </button>
+          <button class="nav-item" id="gm-nav-button" type="button">
+            <span class="nav-icon" aria-hidden="true">✳</span>
+            <span>GM tools</span>
+            <span class="nav-count" id="nav-gm-count">0</span>
+          </button>
+          <button class="nav-item" id="themes-nav-button" type="button">
+            <span class="nav-icon" aria-hidden="true">◐</span>
+            <span>Themes</span>
+            <span class="nav-count" id="theme-count">7</span>
+          </button>
+        </nav>
+
+        <button class="sidebar-theme-chip" id="sidebar-theme-chip" type="button" title="Switch or customize campaign theme">
+          <span class="sidebar-theme-chip-left">
+            <span class="sidebar-theme-swatch" aria-hidden="true"></span>
+            <span class="sidebar-theme-name" id="sidebar-theme-name">Frontier Olive</span>
+          </span>
+          <span class="sidebar-theme-label">THEME</span>
+        </button>
+
+        <div class="sidebar-footer">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>Saved on this device</span>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <header class="topbar">
+          <div class="breadcrumb"><span id="topbar-campaign-name">STARTER CAMPAIGN</span><span class="breadcrumb-divider">/</span><strong id="page-section-label">CHARACTERS</strong></div>
+          <div class="topbar-actions">
+            <button class="button button-quiet" id="roll-feed-toggle-button" type="button" aria-expanded="false" aria-controls="roll-feed-drawer">
+              <span aria-hidden="true">⚄</span> Roll feed <span class="roll-feed-badge" id="roll-feed-badge">0</span>
+            </button>
+            <input id="import-file-input" type="file" accept="application/json,.json" hidden>
+            <button class="button button-quiet" id="import-button" type="button">
+              <span aria-hidden="true">↑</span> Import
+            </button>
+            <button class="button button-quiet" id="export-button" type="button" disabled>
+              <span aria-hidden="true">↓</span> Export pack
+            </button>
+          </div>
+        </header>
+
+        <section id="active-view" hidden></section>
+        <section id="campaign-view" hidden></section>
+
+        <div id="characters-view">
+        <section class="page-heading" aria-labelledby="page-title">
+          <div>
+            <p class="eyebrow">YOUR CREW, READY FOR ANYWHERE</p>
+            <h1 id="page-title">Character desk<span class="heading-period">.</span></h1>
+            <p class="page-description">Build your crew and keep every detail of their journey close at hand.</p>
+          </div>
+          <button class="button button-primary" id="new-character-button" type="button">
+            <span class="plus-icon" aria-hidden="true">+</span> New character
+          </button>
+        </section>
+
+        <div class="notice" id="app-notice" role="status" aria-live="polite" hidden></div>
+
+        <section class="stats-row" aria-label="Character collection summary">
+          <article class="stat-card">
+            <span class="stat-icon stat-icon-green" aria-hidden="true">◈</span>
+            <div><p class="stat-label">CREW MEMBERS</p><p class="stat-value" id="crew-total">0</p></div>
+          </article>
+          <article class="stat-card">
+            <span class="stat-icon stat-icon-amber" aria-hidden="true">✳</span>
+            <div><p class="stat-label">CAREERS RECORDED</p><p class="stat-value" id="career-total">0</p></div>
+          </article>
+          <article class="stat-card stat-card-note">
+            <span class="stat-icon stat-icon-blue" aria-hidden="true">⌖</span>
+            <div><p class="stat-label">NEXT STOP</p><p class="stat-value stat-value-note">The frontier</p></div>
+          </article>
+        </section>
+
+        <section class="roster-section" aria-labelledby="roster-title">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">THE PEOPLE BEHIND THE STORIES</p>
+              <h2 id="roster-title">Your characters</h2>
+            </div>
+            <label class="search-box">
+              <span class="search-icon" aria-hidden="true">⌕</span>
+              <span class="visually-hidden">Search characters</span>
+              <input id="character-search" type="search" placeholder="Search crew..." autocomplete="off">
+            </label>
+          </div>
+
+          <div class="character-grid" id="character-grid"></div>
+          <div class="empty-state" id="empty-state">
+            <div class="empty-orbit" aria-hidden="true"><span>✦</span></div>
+            <p class="eyebrow">A WHOLE UNIVERSE AWAITS</p>
+            <h3>Your roster starts here.</h3>
+            <p>Create a character to begin recording their identity, characteristics, career history, and skills.</p>
+            <button class="button button-primary" id="empty-create-button" type="button">
+              <span class="plus-icon" aria-hidden="true">+</span> Create your first character
+            </button>
+          </div>
+          <p class="no-results" id="no-results" hidden>No characters match that search.</p>
+        </section>
+        </div>
+
+        <section id="items-view" hidden>
+          <section class="page-heading" aria-labelledby="items-title">
+            <div>
+              <p class="eyebrow">YOUR CAMPAIGN REFERENCE</p>
+              <h1 id="items-title">Item database<span class="heading-period">.</span></h1>
+              <p class="page-description">Build a searchable catalog with your own item details and notes.</p>
+            </div>
+            <button class="button button-primary" id="new-item-button" type="button">
+              <span class="plus-icon" aria-hidden="true">+</span> Add item
+            </button>
+          </section>
+          <div class="notice" id="item-notice" role="status" aria-live="polite" hidden></div>
+          <section class="roster-section item-catalog" aria-labelledby="item-list-title">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">LOCAL CATALOG</p>
+                <h2 id="item-list-title">Your items <span class="catalog-count" id="catalog-count">0</span></h2>
+              </div>
+              <div class="catalog-filters">
+                <label class="search-box">
+                  <span class="search-icon" aria-hidden="true">⌕</span>
+                  <span class="visually-hidden">Search items</span>
+                  <input id="item-search" type="search" placeholder="Search items..." autocomplete="off">
+                </label>
+                <label class="visually-hidden" for="item-category-filter">Filter by category</label>
+                <select id="item-category-filter" class="catalog-category-filter">
+                  <option value="">All categories</option>
+                  <option>Equipment</option>
+                  <option>Armor</option>
+                  <option>Cybernetics</option>
+                  <option>Pharmaceuticals</option>
+                  <option>Robots</option>
+                  <option>Vehicles</option>
+                  <option>Weapons</option>
+                  <option>Other</option>
+                </select>
+              </div>
+            </div>
+            <div class="character-grid item-grid" id="item-grid"></div>
+            <div class="empty-state" id="item-empty-state">
+              <div class="empty-orbit" aria-hidden="true"><span>▤</span></div>
+              <p class="eyebrow">A CATALOG OF YOUR OWN</p>
+              <h3>No items added yet.</h3>
+              <p>Add campaign items with tech level, cost, and your own notes. Entries stay in this browser.</p>
+              <button class="button button-primary" id="empty-add-item-button" type="button">
+                <span class="plus-icon" aria-hidden="true">+</span> Add your first item
+              </button>
+            </div>
+            <p class="no-results" id="item-no-results" hidden>No items match those filters.</p>
+          </section>
+        </section>
+
+        <section id="ships-view" hidden>
+          <section class="page-heading" aria-labelledby="ships-title">
+            <div>
+              <p class="eyebrow">YOUR CAMPAIGN FLEET</p>
+              <h1 id="ships-title">Shipyard<span class="heading-period">.</span></h1>
+              <p class="page-description">Browse common Cepheus Deluxe designs or build and save a ship of your own.</p>
+            </div>
+            <button class="button button-primary" id="new-ship-button" type="button">
+              <span class="plus-icon" aria-hidden="true">+</span> Design a ship
+            </button>
+          </section>
+          <div class="notice" id="ship-notice" role="status" aria-live="polite" hidden></div>
+          <section class="roster-section ship-catalog" aria-labelledby="saved-ships-title">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">LOCAL DESIGNS</p>
+                <h2 id="saved-ships-title">Your ships <span class="catalog-count" id="ship-count">0</span></h2>
+              </div>
+            </div>
+            <div class="character-grid ship-grid" id="saved-ship-grid"></div>
+            <div class="empty-state ship-empty-state" id="ship-empty-state">
+              <div class="empty-orbit" aria-hidden="true"><span>⌁</span></div>
+              <p class="eyebrow">A FLEET OF YOUR OWN</p>
+              <h3>No ships saved yet.</h3>
+              <p>Start from a common design or create a ship from scratch. Saved ships are separate from characters, ready to link to crew later.</p>
+              <button class="button button-primary" id="empty-new-ship-button" type="button">
+                <span class="plus-icon" aria-hidden="true">+</span> Design your first ship
+              </button>
+            </div>
+          </section>
+          <section class="roster-section ship-ops-console" id="ship-ops-console" aria-labelledby="ship-ops-console-title"></section>
+          <section class="roster-section ship-catalog" aria-labelledby="common-ships-title">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">CEPHEUS DELUXE REFERENCE</p>
+                <h2 id="common-ships-title">Common designs</h2>
+              </div>
+              <label class="search-box">
+                <span class="search-icon" aria-hidden="true">⌕</span>
+                <span class="visually-hidden">Search common ship designs</span>
+                <input id="common-ship-search" type="search" placeholder="Search designs..." autocomplete="off">
+              </label>
+            </div>
+            <div class="character-grid ship-grid" id="common-ship-grid"></div>
+            <p class="no-results" id="common-ship-no-results" hidden>No common ship designs match that search.</p>
+          </section>
+
+          <section class="roster-section" aria-labelledby="jump-ops-title">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">STARSHIP OPERATIONS</p>
+                <h2 id="jump-ops-title">Jump calculator</h2>
+              </div>
+            </div>
+
+            <form class="ship-jump-ops-form" id="jump-ops-form" autocomplete="off">
+              <fieldset class="jump-ops-fieldset">
+                <legend>Ship selection</legend>
+                <div class="form-grid">
+                  <label class="field field-wide">
+                    <span>Select a saved ship</span>
+                    <select id="jump-ship-select">
+                      <option value="">Manual entry (no saved ship)</option>
+                    </select>
+                  </label>
+                </div>
+              </fieldset>
+
+              <fieldset class="jump-ops-fieldset">
+                <legend>Ship and route</legend>
+                <div class="form-grid">
+                  <label class="field"><span>Hull volume (tons)</span><input name="hullVolume" type="number" min="10" max="10000" value="200"></label>
+                  <label class="field"><span>Jump drive rating</span><input name="jumpRating" type="number" min="0" max="6" value="2"></label>
+                  <label class="field"><span>Maneuver drive (G)</span><input name="maneuverRating" type="number" min="0" max="6" value="2"></label>
+                  <label class="field"><span>Max jump (from computer)</span><input name="maxJump" type="number" min="0" max="6" value="2"></label>
+                  <label class="field"><span>Jump distance (parsecs)</span><input name="parsecs" type="number" min="1" max="6" value="1"></label>
+                  <label class="field"><span>Ship cost (MCr)</span><input name="shipCostMCr" type="number" min="0" step="0.01" value="0"></label>
+                  <label class="field"><span>Piloting skill</span><input name="pilotingSkill" type="number" min="0" max="15" value="0"></label>
+                  <label class="field"><span>Engineering skill</span><input name="engineeringSkill" type="number" min="0" max="15" value="0"></label>
+                  <label class="field"><span>EDU DM</span><input name="eduDm" type="number" min="-5" max="5" value="0"></label>
+                  <label class="field"><span>Fuel type</span>
+                    <select name="fuelType">
+                      <option value="refined">Refined (Cr500/ton)</option>
+                      <option value="unrefined">Unrefined (Cr100/ton)</option>
+                    </select>
+                  </label>
+                </div>
+              </fieldset>
+
+              <fieldset class="jump-ops-fieldset">
+                <legend>Jump conditions</legend>
+                <div class="form-grid">
+                  <label class="field field-wide"><span>Days since jump plot was made</span><input name="plotDaysOld" type="number" min="0" max="30" value="0"></label>
+                  <label class="field field-check"><input name="rushedPlot" type="checkbox"><span>Rush the jump plot (one combat turn, target 10+)</span></label>
+                  <label class="field field-check"><input name="driveDamaged" type="checkbox"><span>Jump drive is damaged (DM-2)</span></label>
+                  <label class="field field-check"><input name="unrefinedFuel" type="checkbox"><span>Using unrefined fuel (DM-2)</span></label>
+                  <label class="field field-check"><input name="nearWell" type="checkbox"><span>Within 100 diameters of a planet or star (DM-8)</span></label>
+                </div>
+              </fieldset>
+
+              <fieldset class="jump-ops-fieldset">
+                <legend>Jump procedure</legend>
+                <div class="jump-ops-step">
+                  <div class="jump-ops-step-controls">
+                    <label class="field"><span>1. Plot roll (2D)</span><input name="plotRoll" type="number" min="2" max="12"></label>
+                    <button class="button button-quiet" type="button" data-roll-step="plot">Roll</button>
+                    <button class="button button-quiet" type="button" data-check-step="plot">Check</button>
+                  </div>
+                  <p class="jump-ops-step-result" data-jump-step="plot"></p>
+                </div>
+                <div class="jump-ops-step">
+                  <div class="jump-ops-step-controls">
+                    <label class="field"><span>2. Engage drive roll (2D)</span><input name="engageRoll" type="number" min="2" max="12"></label>
+                    <button class="button button-quiet" type="button" data-roll-step="engage">Roll</button>
+                    <button class="button button-quiet" type="button" data-check-step="engage">Check</button>
+                  </div>
+                  <p class="jump-ops-step-result" data-jump-step="engage"></p>
+                </div>
+                <div class="jump-ops-step">
+                  <div class="jump-ops-step-controls">
+                    <label class="field"><span>3. Jump roll (2D)</span><input name="jumpRoll" type="number" min="2" max="12"></label>
+                    <button class="button button-quiet" type="button" data-roll-step="jump">Roll</button>
+                    <button class="button button-quiet" type="button" data-check-step="jump">Check</button>
+                  </div>
+                  <p class="jump-ops-step-result" data-jump-step="jump"></p>
+                  <div class="jump-ops-misjump-box" hidden data-misjump-roll>
+                    <button class="button button-danger-quiet" type="button" data-roll-misjump>Roll misjump distance</button>
+                    <p class="jump-ops-step-result" data-outcome="failure" data-misjump-result></p>
+                  </div>
+                </div>
+              </fieldset>
+            </form>
+
+            <div id="jump-ops-results" class="jump-ops-results">
+              <div class="jump-ops-summary" data-jump-summary></div>
+              <div data-travel-times></div>
+            </div>
+          </section>
+        </section>
+
+        <section id="themes-view" hidden>
+          <section class="page-heading" aria-labelledby="themes-title">
+            <div>
+              <p class="eyebrow">APPEARANCE &amp; WORKSPACE</p>
+              <h1 id="themes-title">Themes<span class="heading-period">.</span></h1>
+              <p class="page-description">Switch campaign aesthetics or build and preview custom themes.</p>
+            </div>
+            <button class="button button-primary" id="new-theme-button" type="button">
+              <span class="plus-icon" aria-hidden="true">+</span> Create custom theme
+            </button>
+          </section>
+          <div class="notice" id="theme-notice" role="status" aria-live="polite" hidden></div>
+          <section class="roster-section" aria-labelledby="theme-gallery-title">
+            <div class="theme-toolbar">
+              <div>
+                <p class="eyebrow" style="margin-bottom:6px;color:var(--subtle);">CURATED &amp; CUSTOM PRESETS</p>
+                <h2 id="theme-gallery-title">Workspace themes</h2>
+              </div>
+              <div class="theme-filter-tabs" id="theme-filter-tabs" role="group" aria-label="Filter themes">
+                <button class="theme-filter-tab active" type="button" data-theme-filter="all" aria-pressed="true">All</button>
+                <button class="theme-filter-tab" type="button" data-theme-filter="dark" aria-pressed="false">Dark</button>
+                <button class="theme-filter-tab" type="button" data-theme-filter="light" aria-pressed="false">Light</button>
+                <button class="theme-filter-tab" type="button" data-theme-filter="custom" aria-pressed="false">Custom</button>
+              </div>
+            </div>
+            <div class="theme-grid" id="theme-grid"></div>
+            <div class="empty-state" id="theme-empty-state" hidden>
+              <div class="empty-orbit" aria-hidden="true"><span>◐</span></div>
+              <p class="eyebrow">THEME STUDIO</p>
+              <h3>No themes in this filter yet.</h3>
+              <p>Create a custom theme from scratch or switch filters to customize a built-in campaign preset.</p>
+              <button class="button button-primary" id="empty-new-theme-button" type="button">
+                <span class="plus-icon" aria-hidden="true">+</span> Create custom theme
+              </button>
+            </div>
+          </section>
+        </section>
+
+        <section id="gm-view" hidden></section>
+
+        <footer class="page-footer">
+          <span>WAYFARER <span class="footer-divider">•</span> A PERSONAL CAMPAIGN DESK</span>
+          <span>YOUR DATA STAYS IN THIS BROWSER</span>
+        </footer>
+      </main>
+    </div>
+
+    <aside class="roll-feed-drawer" id="roll-feed-drawer" aria-label="Shared campaign roll feed" hidden>
+      <div class="roll-feed-backdrop" data-close-roll-feed></div>
+      <div class="roll-feed-panel">
+        <div class="roll-feed-header">
+          <div>
+            <p class="eyebrow">SHARED DICE LOG</p>
+            <h2>Roll feed</h2>
+          </div>
+          <button class="icon-button" id="close-roll-feed-button" type="button" aria-label="Close roll feed">×</button>
+        </div>
+        <div class="roll-feed-quick">
+          <div class="roll-feed-quick-row">
+            <label class="field">
+              <span>Actor</span>
+              <input id="quick-roll-actor" maxlength="40" placeholder="Crew">
+            </label>
+            <label class="field">
+              <span>DM</span>
+              <input id="quick-roll-dm" type="number" min="-20" max="20" value="0">
+            </label>
+          </div>
+          <div class="roll-feed-quick-actions">
+            <button class="button button-quiet" type="button" data-quick-roll="1D6">1D6</button>
+            <button class="button button-primary" type="button" data-quick-roll="2D6">2D6</button>
+            <button class="button button-quiet" type="button" data-quick-roll="D66">D66</button>
+          </div>
+        </div>
+        <div class="roll-feed-toolbar">
+          <select id="roll-feed-filter" class="catalog-category-filter" aria-label="Filter rolls by source">
+            <option value="">All sources</option>
+            <option value="skill">Skill checks</option>
+            <option value="jump">Jump ops</option>
+            <option value="ship">Ship &amp; trade</option>
+            <option value="combat">Space combat</option>
+            <option value="career">Creation</option>
+            <option value="quick">Quick dice</option>
+          </select>
+          <button class="text-button" id="clear-roll-feed-button" type="button">Clear log</button>
+        </div>
+        <div class="roll-feed-list" id="roll-feed-list"></div>
+      </div>
+    </aside>
+
+    <dialog class="editor-dialog" id="campaign-dialog" aria-labelledby="campaign-dialog-title">
+      <form class="editor-form" id="campaign-form">
+        <div class="dialog-header">
+          <div>
+            <p class="eyebrow">CAMPAIGN WORKSPACE</p>
+            <h2 id="campaign-dialog-title">New campaign</h2>
+          </div>
+          <button class="icon-button" id="close-campaign-dialog-button" type="button" aria-label="Close campaign dialog">×</button>
+        </div>
+        <p class="form-intro">Configure the campaign workspace, current subsector location, in-game calendar, and optional skill package.</p>
+        <input id="campaign-form-id" type="hidden">
+        <div class="form-grid">
+          <label class="field field-wide">
+            <span>Campaign name <span class="required-mark">*</span></span>
+            <input id="campaign-form-name" required maxlength="80" placeholder="e.g. Rimward Free Traders">
+          </label>
+          <label class="field">
+            <span>Current system / location</span>
+            <input id="campaign-form-system" maxlength="80" placeholder="e.g. Drinax / District 268">
+          </label>
+          <label class="field">
+            <span>In-game date</span>
+            <input id="campaign-form-date" maxlength="40" placeholder="e.g. 1105-042">
+          </label>
+          <label class="field field-wide">
+            <span>Campaign skill package (all crew get Level 1 at creation / import)</span>
+            <select id="campaign-form-package"></select>
+          </label>
+          <label class="field field-wide">
+            <span>Campaign summary</span>
+            <textarea id="campaign-form-summary" rows="3" maxlength="800" placeholder="Premise, patron objectives, or current situation..."></textarea>
+          </label>
+        </div>
+        <div class="dialog-actions">
+          <button class="button button-quiet" id="cancel-campaign-dialog-button" type="button">Cancel</button>
+          <button class="button button-primary" type="submit">Save campaign</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="editor-dialog" id="xp-dialog" aria-labelledby="xp-dialog-title">
+      <form class="editor-form" id="xp-form">
+        <div class="dialog-header">
+          <div>
+            <p class="eyebrow">CHARACTER ADVANCEMENT</p>
+            <h2 id="xp-dialog-title">Spend Experience Points</h2>
+          </div>
+          <button class="icon-button" id="close-xp-dialog-button" type="button" aria-label="Close XP dialog">×</button>
+        </div>
+        <p class="form-intro" id="xp-dialog-balance"></p>
+        <input id="xp-character-id" type="hidden">
+        <div id="xp-dialog-body" class="xp-dialog-body"></div>
+        <div class="dialog-actions">
+          <button class="button button-quiet" id="close-xp-dialog-footer" type="button">Done</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="editor-dialog ship-dialog" id="ship-dialog" aria-labelledby="ship-dialog-title">
+      <form class="editor-form" id="ship-form">
+        <div class="dialog-header">
+          <div>
+            <p class="eyebrow">SHIP CONSTRUCTION</p>
+            <h2 id="ship-dialog-title">Design a ship</h2>
+          </div>
+          <button class="icon-button" id="close-ship-dialog-button" type="button" aria-label="Close ship designer">×</button>
+        </div>
+        <p class="form-intro">Choose the hull and components. Tonnage, cargo space, cost, and construction time update as you work.</p>
+        <input id="ship-id" type="hidden">
+        <div class="form-grid">
+          <label class="field field-wide">
+            <span>Ship name <span class="required-mark">*</span></span>
+            <input id="ship-name" required maxlength="80" placeholder="e.g. Far Horizon">
+          </label>
+          <label class="field">
+            <span>Tech level</span>
+            <input id="ship-tech-level" type="number" min="9" max="16" value="12" required>
+          </label>
+          <label class="field">
+            <span>Hull tonnage</span>
+            <input id="ship-tonnage" type="number" min="10" max="10000" value="200" required>
+          </label>
+          <label class="field">
+            <span>Hull configuration</span>
+            <select id="ship-configuration" aria-describedby="ship-configuration-help">
+              <option value="standard" title="Atmosphere-capable hull. It cannot fly like an aircraft, may skim gas giants, and has no hull cost modifier. Atmospheric Pilot checks take DM-2.">Standard</option>
+              <option value="streamlined" title="Flies like an aircraft in an atmosphere, may skim gas giants, and includes fuel scoops. Hull costs 10% more.">Streamlined</option>
+              <option value="distributed" title="Space-only hull that breaks up in atmospheres denser than Trace and cannot skim gas giants. Hull costs 10% less.">Distributed</option>
+            </select>
+            <small class="field-helper ship-select-help" id="ship-configuration-help"></small>
+          </label>
+          <label class="field">
+            <span>Armor</span>
+            <select id="ship-armor" aria-describedby="ship-armor-help">
+              <option value="none" title="No armor tonnage or armor cost. Ships of 1,000 tons or more receive one automatic armor increment.">None</option>
+              <option value="light" title="Choose armor material below. Occupies a percentage of hull tonnage and costs a percentage of hull cost.">Light</option>
+              <option value="heavy" title="Choose armor material below. Uses more tonnage and costs more than light armor.">Heavy</option>
+            </select>
+            <small class="field-helper ship-select-help" id="ship-armor-help"></small>
+          </label>
+          <label class="field">
+            <span>Armor material</span>
+            <select id="ship-armor-material" aria-describedby="ship-armor-material-help">
+              <option value="titanium" title="Available at TL7. Light: 12.5% of hull tonnage and 12.5% of hull cost; heavy: 25% of both.">Titanium Steel</option>
+              <option value="composite" title="Available at TL8. Light: 10% of hull tonnage and 20% of hull cost; heavy: 20% of tonnage and 40% of cost.">Composite Alloy</option>
+              <option value="crystaliron" title="Available at TL10. Light: 6.5% of hull tonnage and 25% of hull cost; heavy: 12.5% of tonnage and 50% of cost.">Crystaliron</option>
+              <option value="superdense" title="Available at TL12. Light: 5% of hull tonnage and 30% of hull cost; heavy: 10% of tonnage and 60% of cost.">Superdense</option>
+              <option value="bonded" title="Available at TL14. Light: 4% of hull tonnage and 40% of hull cost; heavy: 8.5% of tonnage and 60% of cost.">Bonded Superdense</option>
+              <option value="collapsed" title="Available at TL16. Light: 3.5% of hull tonnage and 50% of hull cost; heavy: 7% of tonnage and 100% of cost.">Collapsed Superdense</option>
+            </select>
+            <small class="field-helper ship-select-help" id="ship-armor-material-help"></small>
+          </label>
+          <label class="field">
+            <span>Maneuver drive (G)</span>
+            <select id="ship-maneuver" aria-describedby="ship-maneuver-help">
+              <option value="0" title="Station-keeping only; no tactical maneuvering. Still requires at least Power Plant 1.">0 — station-keeping</option>
+              <option value="1" title="Provides 1 G acceleration. Drive size depends on hull tonnage and tech level.">1 G</option>
+              <option value="2" title="Provides 2 G acceleration. Drive size depends on hull tonnage and tech level.">2 G</option>
+              <option value="3" title="Provides 3 G acceleration. Drive size depends on hull tonnage and tech level.">3 G</option>
+              <option value="4" title="Provides 4 G acceleration. Drive size depends on hull tonnage and tech level.">4 G</option>
+              <option value="5" title="Provides 5 G acceleration. Drive size depends on hull tonnage and tech level.">5 G</option>
+              <option value="6" title="Provides 6 G acceleration. Drive size depends on hull tonnage and tech level.">6 G</option>
+            </select>
+            <small class="field-helper ship-select-help" id="ship-maneuver-help"></small>
+          </label>
+          <label class="field">
+            <span>Jump drive (parsecs)</span>
+            <select id="ship-jump" aria-describedby="ship-jump-help">
+              <option value="0" title="No jump drive; this is a system ship.">None (system ship)</option>
+              <option value="1" title="Jump up to 1 parsec per jump; requires TL9 and consumes 10% of hull tonnage in fuel.">Jump 1</option>
+              <option value="2" title="Jump up to 2 parsecs per jump; requires TL11 and consumes 20% of hull tonnage in fuel.">Jump 2</option>
+              <option value="3" title="Jump up to 3 parsecs per jump; requires TL12 and consumes 30% of hull tonnage in fuel.">Jump 3</option>
+              <option value="4" title="Jump up to 4 parsecs per jump; requires TL13 and consumes 40% of hull tonnage in fuel.">Jump 4</option>
+              <option value="5" title="Jump up to 5 parsecs per jump; requires TL14 and consumes 50% of hull tonnage in fuel.">Jump 5</option>
+              <option value="6" title="Jump up to 6 parsecs per jump; requires TL15 and consumes 60% of hull tonnage in fuel.">Jump 6</option>
+            </select>
+            <small class="field-helper ship-select-help" id="ship-jump-help"></small>
+          </label>
+          <label class="field">
+            <span>Power plant rating</span>
+            <select id="ship-power-plant" aria-describedby="ship-power-plant-help">
+              <option value="1" title="Rating 1; must be at least as high as the ship's maneuver or jump rating.">1</option>
+              <option value="2" title="Rating 2; must be at least as high as the ship's maneuver or jump rating.">2</option>
+              <option value="3" title="Rating 3; must be at least as high as the ship's maneuver or jump rating.">3</option>
+              <option value="4" title="Rating 4; must be at least as high as the ship's maneuver or jump rating.">4</option>
+              <option value="5" title="Rating 5; must be at least as high as the ship's maneuver or jump rating.">5</option>
+              <option value="6" title="Rating 6; must be at least as high as the ship's maneuver or jump rating.">6</option>
+            </select>
+            <small class="field-helper ship-select-help" id="ship-power-plant-help"></small>
+          </label>
+          <label class="field">
+            <span>Electronics</span>
+            <select id="ship-electronics" aria-describedby="ship-electronics-help">
+              <option value="0" title="Included in small-craft controls; Sensor DM-4 and no jump-calculation computer.">Baseline</option>
+              <option value="1" title="TL7 · 1 ton · MCr1 · supports Jump 1 · Sensor DM-2.">Model/1</option>
+              <option value="2" title="TL9 · 2 tons · MCr3 · supports Jump 2 · Sensor DM+0.">Model/2</option>
+              <option value="3" title="TL11 · 3 tons · MCr5 · supports Jump 3 · Sensor DM+1.">Model/3</option>
+              <option value="4" title="TL12 · 5 tons · MCr10 · supports Jump 4 · Sensor DM+2.">Model/4</option>
+              <option value="5" title="TL13 · 6 tons · MCr20 · supports Jump 5 · Sensor DM+2.">Model/5</option>
+              <option value="6" title="TL14 · 8 tons · MCr40 · supports Jump 6 · Sensor DM+3.">Model/6</option>
+              <option value="7" title="TL15 · 10 tons · MCr50 · supports Jump 6 · Sensor DM+2.">Model/7</option>
+              <option value="8" title="TL15 · 12 tons · MCr100 · supports Jump 6 · Sensor DM+5.">Model/8</option>
+            </select>
+            <small class="field-helper ship-select-help" id="ship-electronics-help"></small>
+          </label>
+          <label class="custom-characteristics-toggle ship-option field-wide">
+            <input id="ship-electronics-advanced" type="checkbox" aria-describedby="ship-advanced-electronics-help">
+            <span><strong>Advanced electronics</strong><small id="ship-advanced-electronics-help">Costs 50% more and allows one higher Jump rating than the standard model maximum. Its price and supported Jump rating appear in the live ship stats below.</small></span>
+          </label>
+          <label class="field ship-small-craft-field">
+            <span>Small-craft controls</span>
+            <select id="ship-controls" aria-describedby="ship-controls-help">
+              <option value="cockpit1" title="1.5 tons. Cramped; skill checks take DM-1 after more than 24 hours of continuous use.">1-person cockpit (1.5 tons)</option>
+              <option value="cockpit2" title="3 tons. Cramped; skill checks take DM-1 after more than 24 hours of continuous use.">2-person cockpit (3 tons)</option>
+              <option value="cabin1" title="3 tons. More comfortable than a cockpit for long journeys.">1-person control cabin (3 tons)</option>
+              <option value="cabin2" title="6 tons. More comfortable than a cockpit for long journeys.">2-person control cabin (6 tons)</option>
+            </select>
+            <small class="field-helper ship-select-help" id="ship-controls-help"></small>
+          </label>
+          <label class="field">
+            <span>Crew complement</span>
+            <input id="ship-crew" type="number" min="0" max="10000" value="1">
+          </label>
+          <label class="field">
+            <span>Staterooms</span>
+            <input id="ship-staterooms" type="number" min="0" max="10000" value="0">
+          </label>
+          <label class="field">
+            <span>Low berths</span>
+            <input id="ship-low-berths" type="number" min="0" max="10000" value="0">
+          </label>
+          <label class="field">
+            <span>Emergency cryotubes</span>
+            <input id="ship-emergency-cryotubes" type="number" min="0" max="10000" value="0">
+            <small class="field-helper">1 ton, MCr 0.1 each (holds 4 emergency sleepers per unit).</small>
+          </label>
+          <label class="field ship-small-craft-field">
+            <span>Acceleration couches</span>
+            <input id="ship-couches" type="number" min="0" max="10000" value="0">
+          </label>
+        </div>
+
+        <details class="ship-builder-section" open>
+          <summary>
+            <span>Armament &amp; Defensive Shields</span>
+            <small id="ship-hardpoint-status" class="ship-section-badge">Hardpoints: 0 / 2</small>
+          </summary>
+          <div class="ship-section-body">
+            <div class="ship-subsection">
+              <div class="ship-subsection-head">
+                <div class="ship-subsection-title">
+                  <strong>Turrets &amp; Fixed Mounts <small>(1 hardpoint each)</small></strong>
+                  <small class="ship-availability-note" id="ship-turret-availability"></small>
+                </div>
+                <button class="button button-quiet" id="ship-add-turret-btn" type="button">+ Add turret</button>
+              </div>
+              <div class="ship-fittings-list" id="ship-turrets-list"></div>
+            </div>
+
+            <div class="ship-subsection-grid">
+              <div class="ship-subsection">
+                <div class="ship-subsection-head">
+                  <div class="ship-subsection-title">
+                    <strong>Weapon Bays <small>(50t, 5 HP, 2 gunners)</small></strong>
+                    <small class="ship-availability-note" id="ship-bay-availability"></small>
+                  </div>
+                  <button class="button button-quiet" id="ship-add-bay-btn" type="button">+ Add bay</button>
+                </div>
+                <div class="ship-fittings-list" id="ship-bays-list"></div>
+              </div>
+
+              <div class="ship-subsection">
+                <div class="ship-subsection-head">
+                  <div class="ship-subsection-title">
+                    <strong>Main Guns <small>(1,000t, 10 HP, 10 gunners)</small></strong>
+                    <small class="ship-availability-note" id="ship-main-gun-availability"></small>
+                  </div>
+                  <button class="button button-quiet" id="ship-add-main-gun-btn" type="button">+ Add main gun</button>
+                </div>
+                <div class="ship-fittings-list" id="ship-main-guns-list"></div>
+              </div>
+            </div>
+
+            <div class="ship-subsection">
+              <div class="ship-subsection-head">
+                <strong>Defensive Shields <small>(1 gunner each; cannot be automated)</small></strong>
+              </div>
+              <div class="form-grid ship-compact-grid">
+                <label class="field">
+                  <span>Meson Shield (50t, MCr 60, TL12)</span>
+                  <input id="ship-shield-meson" type="number" min="0" max="100" value="0">
+                </label>
+                <label class="field">
+                  <span>Nuclear Damper (50t, MCr 50, TL12)</span>
+                  <input id="ship-shield-damper" type="number" min="0" max="100" value="0">
+                </label>
+                <label class="field">
+                  <span>Gravitic Field (100t, MCr 100, TL13)</span>
+                  <input id="ship-shield-gravitic" type="number" min="0" max="100" value="0">
+                </label>
+                <label class="field">
+                  <span>Force Field (200t, MCr 300, TL16)</span>
+                  <input id="ship-shield-force" type="number" min="0" max="100" value="0">
+                </label>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <details class="ship-builder-section" open>
+          <summary>
+            <span>Additional Components, Ordnance &amp; Carried Craft</span>
+            <small id="ship-components-badge" class="ship-section-badge">0 tons fitted</small>
+          </summary>
+          <div class="ship-section-body">
+            <div class="form-grid ship-compact-grid">
+              <label class="field">
+                <span>Escape pods (person · 0.5t, MCr 0.1)</span>
+                <input id="ship-comp-escape-pods" type="number" min="0" max="10000" value="0">
+              </label>
+              <label class="field">
+                <span>Fuel processors (5t/day units · 1t, MCr 0.1)</span>
+                <input id="ship-comp-fuel-processors" type="number" min="0" max="1000" value="0">
+              </label>
+              <label class="field">
+                <span>Ordnance magazine (tons)</span>
+                <input id="ship-comp-magazine" type="number" min="0" max="5000" value="0">
+                <small class="field-helper">12 missiles, 24 sand canisters, or 6 torpedoes per ton.</small>
+              </label>
+              <label class="field">
+                <span>Armory (per 10 marines · 2t, MCr 0.5)</span>
+                <input id="ship-comp-armory" type="number" min="0" max="1000" value="0">
+              </label>
+              <label class="field">
+                <span>Additional airlocks (1t, MCr 0.2)</span>
+                <input id="ship-comp-airlocks" type="number" min="0" max="500" value="0">
+              </label>
+              <label class="field">
+                <span>Breaching tubes (3t, MCr 3)</span>
+                <input id="ship-comp-breaching" type="number" min="0" max="500" value="0">
+              </label>
+              <label class="field">
+                <span>Dedicated medlabs (2 patients · 8t, MCr 2)</span>
+                <input id="ship-comp-medlabs" type="number" min="0" max="500" value="0">
+              </label>
+              <label class="field">
+                <span>Laboratories (4t, MCr 4)</span>
+                <input id="ship-comp-laboratories" type="number" min="0" max="500" value="0">
+              </label>
+              <label class="field">
+                <span>Mining equipment (10t, MCr 2)</span>
+                <input id="ship-comp-mining" type="number" min="0" max="500" value="0">
+              </label>
+              <label class="field">
+                <span>Probe drone packs (5 drones · 1t, MCr 0.2)</span>
+                <input id="ship-comp-probes" type="number" min="0" max="500" value="0">
+              </label>
+              <label class="field">
+                <span>Combat spare parts (tons · MCr 0.1/t)</span>
+                <input id="ship-comp-spares" type="number" min="0" max="5000" step="0.1" value="0">
+              </label>
+            </div>
+
+            <div class="ship-component-toggles">
+              <label class="custom-characteristics-toggle ship-option">
+                <input id="ship-comp-fuel-scoops" type="checkbox">
+                <span><strong>Fuel scoops</strong><small id="ship-fuel-scoops-help">0 tons, MCr 1 (included free on Streamlined hulls; unavailable on Distributed hulls).</small></span>
+              </label>
+              <label class="custom-characteristics-toggle ship-option">
+                <input id="ship-comp-repair-drones" type="checkbox">
+                <span><strong>Repair drones</strong><small>Occupies 1% of hull tonnage and costs MCr 0.5 per drone ton.</small></span>
+              </label>
+            </div>
+
+            <div class="ship-subsection">
+              <div class="ship-subsection-head">
+                <div class="ship-subsection-title">
+                  <strong>Carried Vehicles &amp; Small Craft</strong>
+                  <small class="ship-availability-note" id="ship-craft-availability"></small>
+                </div>
+                <button class="button button-quiet" id="ship-add-craft-btn" type="button">+ Add craft</button>
+              </div>
+              <div class="ship-fittings-list" id="ship-carried-craft-list"></div>
+            </div>
+          </div>
+        </details>
+
+        <div class="form-grid" style="margin-top: 14px;">
+          <label class="field">
+            <span>Other fittings (tons)</span>
+            <input id="ship-extra-tonnage" type="number" min="0" max="10000" step="0.1" value="0">
+            <small class="field-helper">Optional custom displacement not covered above (e.g. modular bays or bespoke fittings).</small>
+          </label>
+          <label class="field">
+            <span>Other fittings (MCr)</span>
+            <input id="ship-extra-cost" type="number" min="0" max="1000000" step="0.01" value="0">
+          </label>
+          <label class="custom-characteristics-toggle ship-option field-wide">
+            <input id="ship-stealth" type="checkbox">
+            <span><strong>Stealth modifications</strong><small>Costs MCr 0.1 per hull ton.</small></span>
+          </label>
+          <label class="custom-characteristics-toggle ship-option field-wide">
+            <input id="ship-mass-produced" type="checkbox">
+            <span><strong>Mass-produced design</strong><small>Apply the 10% discount to total construction cost.</small></span>
+          </label>
+          <label class="custom-characteristics-toggle ship-option field-wide" id="ship-hidden-toggle-row">
+            <input id="ship-hidden-from-players" type="checkbox">
+            <span><strong>Hide ship from players (GM only)</strong><small>Omit this ship from Player View and player-safe JSON exports.</small></span>
+          </label>
+          <label class="field field-wide">
+            <span>Design notes</span>
+            <textarea id="ship-notes" rows="3" maxlength="4000" placeholder="Role, fittings, crew details, and campaign notes"></textarea>
+          </label>
+        </div>
+        <p class="characteristic-error" id="ship-form-error" role="alert" hidden></p>
+        <div class="derived-characteristics ship-calculation" id="ship-calculation" aria-live="polite" aria-label="Live ship design summary"></div>
+        <div class="dialog-actions">
+          <button class="button button-quiet" id="cancel-ship-dialog-button" type="button">Cancel</button>
+          <button class="button button-primary" type="submit">Save ship design</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="editor-dialog" id="character-dialog" aria-labelledby="dialog-title">
+      <form class="editor-form" id="character-form">
+        <div class="dialog-header">
+          <div>
+            <p class="eyebrow">CREW RECORD</p>
+            <h2 id="dialog-title">New character</h2>
+          </div>
+          <button class="icon-button" id="close-dialog-button" type="button" aria-label="Close editor">×</button>
+        </div>
+        <p class="form-intro" id="character-editor-intro">Capture the details you want at the table. You can update this record at any time.</p>
+        <label class="custom-characteristics-toggle iron-man-toggle" id="iron-man-toggle">
+          <input id="iron-man-rule" type="checkbox">
+          <span>
+            <strong>Optional rule: Iron Man</strong>
+            <small>Any injury suffered during character creation is fatal. When an event causes an injury, roll its Injury table below.</small>
+          </span>
+        </label>
+
+        <input id="character-id" name="id" type="hidden">
+        <div class="form-grid">
+          <label class="field field-wide">
+            <span>Character name <span class="required-mark">*</span></span>
+            <input id="character-name" name="name" required maxlength="80" placeholder="e.g. Alex Venn">
+          </label>
+          <label class="field">
+            <span>Species</span>
+            <input id="character-species" name="species" maxlength="60" placeholder="e.g. Human">
+          </label>
+          <label class="field">
+            <span>Age</span>
+            <input id="character-age" name="age" type="number" min="0" max="999" placeholder="e.g. 34">
+            <small class="field-helper" id="character-age-helper">Normally 18 + 4 years per career term.</small>
+          </label>
+          <label class="field" id="career-field">
+            <span>Homeworld</span>
+            <input id="character-homeworld" name="homeworld" maxlength="80" placeholder="World or subsector">
+          </label>
+          <label class="field" id="homeworld-type-field">
+            <span>Homeworld type</span>
+            <select id="homeworld-type">
+              <option value="">Choose a type</option>
+              <option>High-tech core world</option>
+              <option>Water world</option>
+              <option>Capital world</option>
+              <option>Frontier colony</option>
+              <option>Inhospitable outpost</option>
+              <option>Primitive backwater</option>
+            </select>
+          </label>
+          <label class="field" id="homeworld-skill-field">
+            <span>Homeworld skill (level 1)</span>
+            <select id="homeworld-skill" disabled>
+              <option value="">Choose a homeworld type first</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Current / most recent career</span>
+            <input id="character-career" name="career" list="career-options" maxlength="80" placeholder="e.g. Scout">
+            <datalist id="career-options">
+              <option value="Agent"></option>
+              <option value="Army"></option>
+              <option value="Belter"></option>
+              <option value="Colonist"></option>
+              <option value="Elite"></option>
+              <option value="Marine"></option>
+              <option value="Merchant"></option>
+              <option value="Navy"></option>
+              <option value="Pirate"></option>
+              <option value="Rogue"></option>
+              <option value="Scholar"></option>
+              <option value="Scout"></option>
+            </datalist>
+            <small class="field-helper career-description" id="career-description" aria-live="polite">Choose a career to see what the role involves.</small>
+          </label>
+        </div>
+
+        <div class="form-section-heading characteristic-heading" id="characteristic-heading">
+          <div>
+            <p class="eyebrow">CHARACTERISTICS</p>
+            <p class="section-helper" id="characteristic-helper">Assign 5, 6, 7, 8, 9, and 10 exactly once—5 is lowest, 10 highest. Click each stat to pick from the remaining options, or randomize.</p>
+          </div>
+          <div class="characteristic-actions" id="characteristic-actions">
+            <button class="button button-quiet vital-btn" id="randomize-array-button" type="button">Randomize array</button>
+            <button class="text-button" id="clear-array-button" type="button">Clear</button>
+          </div>
+        </div>
+        <label class="custom-characteristics-toggle" id="custom-characteristics-toggle">
+          <input id="custom-characteristics" type="checkbox">
+          <span>
+            <strong>Allow custom characteristics</strong>
+            <small>Check to type custom numbers directly (for example, rolled 2D6 or referee-approved stats).</small>
+          </span>
+        </label>
+        <p class="section-helper array-pool-status" id="array-pool-status" aria-live="polite"></p>
+        <div class="attribute-grid">
+          <label class="field attribute-field"><span>STR</span><select class="attribute-array-select" data-array-select="str" aria-label="Strength"></select><input name="str" type="number" min="1" max="99" inputmode="numeric" aria-label="Strength" hidden></label>
+          <label class="field attribute-field"><span>DEX</span><select class="attribute-array-select" data-array-select="dex" aria-label="Dexterity"></select><input name="dex" type="number" min="1" max="99" inputmode="numeric" aria-label="Dexterity" hidden></label>
+          <label class="field attribute-field"><span>END</span><select class="attribute-array-select" data-array-select="end" aria-label="Endurance"></select><input name="end" type="number" min="1" max="99" inputmode="numeric" aria-label="Endurance" hidden></label>
+          <label class="field attribute-field"><span>INT</span><select class="attribute-array-select" data-array-select="int" aria-label="Intelligence"></select><input name="int" type="number" min="1" max="99" inputmode="numeric" aria-label="Intelligence" hidden></label>
+          <label class="field attribute-field"><span>EDU</span><select class="attribute-array-select" data-array-select="edu" aria-label="Education"></select><input name="edu" type="number" min="1" max="99" inputmode="numeric" aria-label="Education" hidden></label>
+          <label class="field attribute-field"><span>SOC</span><select class="attribute-array-select" data-array-select="soc" aria-label="Social Standing"></select><input name="soc" type="number" min="1" max="99" inputmode="numeric" aria-label="Social Standing" hidden></label>
+        </div>
+        <p class="characteristic-error" id="characteristic-error" role="alert" hidden></p>
+        <div class="derived-characteristics" aria-live="polite">
+          <span>Stamina <strong id="derived-stamina">0</strong></span>
+          <span>Lifeblood <strong id="derived-lifeblood">0</strong></span>
+          <span>Skill ranks <strong id="derived-skill-ranks">0 / 0</strong></span>
+          <small>Stamina is END plus Athletics level; without Athletics, it equals END. Lifeblood is twice Stamina.</small>
+        </div>
+
+        <section class="generation-section" id="career-generation-section" aria-labelledby="generation-title">
+          <div class="form-section-heading">
+            <div>
+              <p class="eyebrow">CAREER GENERATION</p>
+              <p class="section-helper" id="generation-title">Track term events, aging, benefits, and traits. Roll here or enter physical-dice results.</p>
+            </div>
+          </div>
+          <div class="form-grid generation-settings">
+            <input id="career-terms" type="hidden" value="1">
+            <label class="field">
+              <span>Bonus benefit rolls</span>
+              <input id="bonus-benefits" type="number" min="0" max="20" value="0" inputmode="numeric">
+            </label>
+            <label class="field">
+              <span>Aging technology DM</span>
+              <select id="aging-tech-dm">
+                <option value="0">No modifier</option>
+                <option value="1">+1 (TL 8–10)</option>
+                <option value="2">+2 (TL 11–12)</option>
+                <option value="3">+3 (TL 13+)</option>
+              </select>
+            </label>
+            <label class="custom-characteristics-toggle iron-man-toggle field-wide" for="roll-term-length">
+              <input id="roll-term-length" type="checkbox">
+              <span>
+                <strong>Optional rule: Roll term length</strong>
+                <small>Roll 1D6 for the number of years in each term instead of using 4 years.</small>
+              </span>
+            </label>
+          </div>
+          <p class="section-helper generation-rule-note">Complete each term in order. Roll each career event when ready; its result and effects will appear in the event box.</p>
+          <p class="section-helper generation-rule-note">Career skill selections are tracked automatically. Event and benefit skill gains are added to the same skill sheet.</p>
+          <p class="generation-progress" id="career-progress-summary" aria-live="polite"></p>
+          <p class="career-progress-error" id="career-progress-error" role="alert" hidden></p>
+          <div id="term-event-rows" class="generation-rows"></div>
+          <p class="career-death-alert" id="iron-man-death-alert" role="alert" hidden>Character died during creation under the Iron Man rule. Start a new character from the beginning.</p>
+          <div class="career-progression-actions" id="career-progression-actions">
+            <button class="button button-quiet" id="muster-out-button" type="button">Muster out</button>
+            <button class="button button-quiet" id="switch-career-button" type="button">Switch careers</button>
+            <button class="button button-danger-quiet" id="prison-term-button" type="button" hidden>Serve Prison term</button>
+            <button class="button button-primary" id="continue-career-button" type="button">Continue for another term</button>
+          </div>
+          <div class="career-switch-picker" id="career-switch-picker" hidden>
+            <p class="section-helper field-wide">A new career starts at Rank 0 with one Service skill at level 0. Military-to-military moves retain rank. Each career change reduces mustering-out benefits by one roll.</p>
+            <label class="field" for="next-career-select">
+              <span>New career</span>
+              <select id="next-career-select">
+                <option value="">Choose a career</option>
+                <option>Agent</option>
+                <option>Army</option>
+                <option>Belter</option>
+                <option>Colonist</option>
+                <option>Elite</option>
+                <option>Marine</option>
+                <option>Merchant</option>
+                <option>Navy</option>
+                <option>Pirate</option>
+                <option>Rogue</option>
+                <option>Scholar</option>
+                <option>Scout</option>
+              </select>
+            </label>
+            <button class="button button-primary" id="confirm-career-switch-button" type="button">Start next term</button>
+            <button class="button button-quiet" id="cancel-career-switch-button" type="button">Cancel</button>
+          </div>
+          <p class="section-helper generation-rule-note" id="mustered-out-note" hidden>Mustering out is selected. Career benefits and traits are now available below.</p>
+          <div id="aging-rows" class="generation-rows"></div>
+          <div id="benefit-rows" class="generation-rows"></div>
+          <div id="trait-rows" class="generation-rows"></div>
+          <div id="generation-connections-summary" class="generation-rows"></div>
+        </section>
+
+        <section class="generation-section character-sheet-record" id="character-sheet-record" aria-labelledby="character-sheet-record-title" hidden>
+          <div class="form-section-heading">
+            <div>
+              <p class="eyebrow">CREATION RECORD</p>
+              <p class="section-helper" id="character-sheet-record-title">Career history and character-creation outcomes are preserved as part of this sheet.</p>
+            </div>
+          </div>
+          <div id="character-sheet-record-content" class="sheet-record-content"></div>
+        </section>
+
+        <section class="generation-section" id="character-psionics-section" aria-labelledby="character-psionics-title" hidden>
+          <div class="form-section-heading">
+            <div>
+              <p class="eyebrow">PSIONICS</p>
+              <p class="section-helper" id="character-psionics-title">Track PSI points and psionic talents unlocked via career events or Latent Psion.</p>
+            </div>
+          </div>
+          <div class="form-grid" id="character-psionics-fields">
+            <label class="field">
+              <span>Current PSI</span>
+              <input id="character-psi-current" type="number" min="0" max="30" value="0">
+            </label>
+            <label class="field">
+              <span>Max PSI</span>
+              <input id="character-psi-max" type="number" min="0" max="30" value="0">
+            </label>
+            <label class="field field-wide">
+              <span>Psionic talent / powers</span>
+              <input id="character-psi-talent" maxlength="160" placeholder="e.g. Telepathy, Sense, Clairvoyance">
+            </label>
+            <label class="field field-wide">
+              <span>Psionic training notes</span>
+              <input id="character-psi-notes" maxlength="240" placeholder="Training origin, psionic drugs, or limitations">
+            </label>
+          </div>
+        </section>
+
+        <section class="generation-section" id="character-finances-section" aria-labelledby="character-finances-title" hidden>
+          <div class="form-section-heading">
+            <div>
+              <p class="eyebrow">FINANCES &amp; MEDICAL DEBT</p>
+              <p class="section-helper" id="character-finances-title">Track personal Credits and any outstanding Aging Crisis or emergency Medical Debt.</p>
+            </div>
+            <div class="characteristic-actions">
+              <button class="button button-quiet vital-btn" id="pay-sheet-debt-1k-button" type="button">Pay Cr 1,000 debt</button>
+              <button class="button button-quiet vital-btn" id="pay-sheet-debt-all-button" type="button">Pay all debt</button>
+            </div>
+          </div>
+          <div class="form-grid" id="character-finances-fields">
+            <label class="field">
+              <span>Credits (Cr)</span>
+              <input id="character-sheet-credits" type="number" min="0" max="100000000" step="1" value="0">
+            </label>
+            <label class="field">
+              <span>Medical Debt (Cr)</span>
+              <input id="character-sheet-medical-debt" type="number" min="0" max="100000000" step="1" value="0">
+            </label>
+          </div>
+        </section>
+
+        <section class="generation-section" id="character-connections-section" aria-labelledby="character-connections-title" hidden>
+          <div class="form-section-heading">
+            <div>
+              <p class="eyebrow">CONTACTS &amp; ENEMIES</p>
+              <p class="section-helper" id="character-connections-title">Track allies, patrons, rivals, and relationship shifts from career events and active play.</p>
+            </div>
+            <div class="characteristic-actions">
+              <button class="button button-quiet vital-btn" id="add-sheet-contact-button" type="button">+ Add contact</button>
+              <button class="button button-quiet vital-btn" id="add-sheet-enemy-button" type="button">+ Add enemy</button>
+            </div>
+          </div>
+          <div id="character-connections-list" class="connections-sheet-list"></div>
+        </section>
+
+        <section class="generation-section skill-management-section" aria-labelledby="skills-title">
+          <div class="form-section-heading">
+            <div>
+              <p class="eyebrow">SKILLS</p>
+              <p class="section-helper" id="skills-title">Career and homeworld skills are tracked automatically. Select a skill to set up a check using its rank, a task characteristic, and any applicable trait.</p>
+            </div>
+          </div>
+          <p class="skill-cap-status" id="skill-cap-status" aria-live="polite"></p>
+          <details class="skill-group" id="proficient-skills-group" open>
+            <summary><span>Proficient skills</span><strong id="proficient-skill-count">0</strong></summary>
+            <div class="skill-list" id="proficient-skill-list"></div>
+          </details>
+          <details class="skill-group" id="remaining-skills-group">
+            <summary><span>Remaining skills</span><strong id="remaining-skill-count">0</strong></summary>
+            <p class="section-helper skill-group-helper">Level 0 skills avoid the unskilled penalty; skills without training normally take DM−3. Athletics and characteristic-only throws do not take that penalty.</p>
+            <div class="skill-list" id="remaining-skill-list"></div>
+          </details>
+          <div class="unskilled-check">
+            <label class="field"><span>Unlisted skill check</span>
+              <input id="custom-unskilled-skill" maxlength="60" placeholder="Skill or task">
+            </label>
+            <button class="button button-quiet" id="roll-custom-unskilled-button" type="button">Set up unskilled check</button>
+          </div>
+          <div class="skill-check-panel" id="skill-check-panel" hidden></div>
+        </section>
+
+        <div class="form-grid form-grid-notes">
+          <label class="field field-wide">
+            <span>Career history</span>
+            <textarea id="character-history" name="history" rows="3" maxlength="2000" placeholder="Record careers, terms, and notable turning points..."></textarea>
+            <small class="field-helper" id="career-history-helper">Record careers, terms, and notable turning points.</small>
+          </label>
+          <label class="field">
+            <span>Notes</span>
+            <textarea id="character-notes" name="notes" rows="4" maxlength="2000" placeholder="Traits, goals, connections..."></textarea>
+          </label>
+          <label class="custom-characteristics-toggle field-wide" id="character-hidden-toggle-row">
+            <input id="character-hidden-from-players" type="checkbox">
+            <span>
+              <strong>Hide character / NPC from players (GM only)</strong>
+              <small>Keeps undercover NPCs, contacts, or antagonists visible only in GM View.</small>
+            </span>
+          </label>
+        </div>
+
+        <section class="generation-section inventory-section" aria-labelledby="inventory-title">
+          <div class="form-section-heading">
+            <div>
+              <p class="eyebrow">CARRIED ITEMS</p>
+              <p class="section-helper" id="inventory-title">Add equipment and cybernetic implants from the item catalog; track major-item load and Cybernetic Points.</p>
+            </div>
+          </div>
+          <div class="inventory-add-row">
+            <label class="field inventory-select-field">
+              <span>Catalog item</span>
+              <select id="inventory-item-select"></select>
+            </label>
+            <label class="field inventory-quantity-field">
+              <span>Quantity</span>
+              <input id="inventory-item-quantity" type="number" min="1" max="999" value="1">
+            </label>
+            <button class="button button-quiet inventory-add-button" id="add-inventory-item-button" type="button">Add item</button>
+          </div>
+          <div class="inventory-list" id="inventory-list"></div>
+          <div class="encumbrance-summary" id="encumbrance-summary" aria-live="polite"></div>
+        </section>
+
+        <p class="character-form-error" id="character-form-error" role="alert" aria-live="assertive" hidden></p>
+        <div class="dialog-actions">
+          <button class="button button-quiet" id="cancel-dialog-button" type="button">Cancel</button>
+          <button class="button button-primary" id="save-character-button" type="submit">Save character</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="editor-dialog item-dialog" id="item-dialog" aria-labelledby="item-dialog-title">
+      <form class="editor-form" id="item-form">
+        <div class="dialog-header">
+          <div>
+            <p class="eyebrow">PERSONAL ITEM CATALOG</p>
+            <h2 id="item-dialog-title">Add item</h2>
+          </div>
+          <button class="icon-button" id="close-item-dialog-button" type="button" aria-label="Close item editor">×</button>
+        </div>
+        <p class="form-intro">Add your own item notes and reference details. Entries are stored only in this browser.</p>
+        <input id="item-id" name="id" type="hidden">
+        <div class="form-grid">
+          <label class="field field-wide">
+            <span>Item name <span class="required-mark">*</span></span>
+            <input id="item-name" name="name" required maxlength="100" placeholder="Enter an item name">
+          </label>
+          <label class="field">
+            <span>Category</span>
+            <select id="item-category" name="category">
+              <option>Equipment</option>
+              <option>Armor</option>
+              <option>Cybernetics</option>
+              <option>Pharmaceuticals</option>
+              <option>Robots</option>
+              <option>Vehicles</option>
+              <option>Weapons</option>
+              <option>Other</option>
+            </select>
+          </label>
+          <label class="field cybernetic-item-field" id="item-cyber-grade-field" hidden>
+            <span>Cybernetic grade</span>
+            <select id="item-cyber-grade" name="cyberGrade">
+              <option value="">Not specified</option>
+              <option>A</option>
+              <option>B</option>
+              <option>C</option>
+              <option>R</option>
+            </select>
+          </label>
+          <label class="field cybernetic-item-field" id="item-cyber-points-field" hidden>
+            <span>Cybernetic points</span>
+            <input id="item-cyber-points" name="cyberPoints" type="number" min="0" max="12" step="1" placeholder="Grade default">
+          </label>
+          <label class="field">
+            <span>Tech level</span>
+            <input id="item-tech-level" name="techLevel" type="number" min="0" max="33" placeholder="Optional">
+          </label>
+          <label class="field">
+            <span>Cost (Cr)</span>
+            <input id="item-cost" name="cost" type="number" min="0" step="1" placeholder="Optional">
+          </label>
+          <label class="field field-wide">
+            <span>Reference</span>
+            <input id="item-reference" name="reference" maxlength="100" placeholder="Optional book, page, or campaign reference">
+          </label>
+          <label class="field">
+            <span>Encumbrance (major items)</span>
+            <input id="item-encumbrance" name="encumbrance" type="number" min="0" max="99" step="0.5" value="1">
+          </label>
+          <label class="field">
+            <span>Protection</span>
+            <input id="item-protection" name="protection" maxlength="40" placeholder="Optional">
+          </label>
+          <label class="field">
+            <span>Skill required</span>
+            <input id="item-skill" name="skill" maxlength="60" placeholder="Optional">
+          </label>
+          <label class="field">
+            <span>Encumbrance when worn</span>
+            <input id="item-worn-encumbrance" name="wornEncumbrance" type="number" min="0" max="99" step="0.5" placeholder="Same as listed">
+          </label>
+          <label class="field field-wide">
+            <span>Description and notes</span>
+            <textarea id="item-description" name="description" rows="4" maxlength="1200" placeholder="Add your own notes, reference, or campaign details"></textarea>
+          </label>
+          <label class="custom-characteristics-toggle field-wide" id="item-hidden-toggle-row">
+            <input id="item-hidden-from-players" name="hiddenFromPlayers" type="checkbox">
+            <span>
+              <strong>Hide item from players (GM only)</strong>
+              <small>Exclude secret gear, prototypes, or plot artifacts in Player View.</small>
+            </span>
+          </label>
+        </div>
+        <div class="dialog-actions">
+          <button class="button button-quiet" id="cancel-item-dialog-button" type="button">Cancel</button>
+          <button class="button button-primary" type="submit">Save item</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="editor-dialog theme-dialog" id="theme-dialog" aria-labelledby="theme-dialog-title">
+      <form class="editor-form" id="theme-form">
+        <div class="dialog-header">
+          <div>
+            <p class="eyebrow">THEME STUDIO</p>
+            <h2 id="theme-dialog-title">Create custom theme</h2>
+          </div>
+          <button class="icon-button" id="close-theme-dialog-button" type="button" aria-label="Close theme studio">×</button>
+        </div>
+        <p class="form-intro">Configure core colors, typography, and corner geometry. Custom themes are saved locally in your browser.</p>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>Theme name <span class="required-mark">*</span></span>
+            <input name="name" required maxlength="50" placeholder="e.g. Coreward Telemetry">
+          </label>
+          <label class="field">
+            <span>Color mode</span>
+            <select name="mode">
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Typography pairing</span>
+            <select name="fontPreset">
+              <option value="wayfarer">Wayfarer Sans (Space Grotesk + DM Sans)</option>
+              <option value="terminal">Terminal Tech (Outfit + IBM Plex Mono)</option>
+              <option value="orbital">Orbital Bridge (Plus Jakarta Sans + JetBrains Mono)</option>
+              <option value="editorial">Editorial Atlas (Fraunces + Plus Jakarta Sans)</option>
+              <option value="tactical">Tactical Condensed (Barlow Condensed + DM Sans)</option>
+              <option value="cerberus">Cerberus HUD (Orbitron + DM Sans)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Corner geometry</span>
+            <select name="radiusPreset">
+              <option value="sharp">Sharp (4px)</option>
+              <option value="balanced">Balanced (8px)</option>
+              <option value="soft">Soft (12px)</option>
+            </select>
+          </label>
+          <label class="field field-wide">
+            <span>Description</span>
+            <input name="description" maxlength="160" placeholder="Short summary of the theme's mood and contrast">
+          </label>
+        </div>
+
+        <label class="custom-characteristics-toggle">
+          <input id="theme-live-preview" type="checkbox" checked>
+          <span>
+            <strong>Preview live on workspace</strong>
+            <small>Applies unsaved color and font changes immediately while editing. Canceling restores your previous theme.</small>
+          </span>
+        </label>
+
+        <div class="form-section-heading">
+          <div>
+            <p class="eyebrow">PALETTE TOKENS</p>
+            <p class="section-helper">Derived surface shades, borders, and alert tints are calculated automatically from these core tokens.</p>
+          </div>
+        </div>
+        <div class="theme-color-grid" id="theme-color-grid"></div>
+
+        <div class="theme-contrast-panel">
+          <div class="theme-contrast-header">
+            <strong>Legibility &amp; WCAG Contrast Check</strong>
+            <button class="button button-quiet theme-card-action-btn" id="auto-contrast-button" type="button">Auto-fix contrast</button>
+          </div>
+          <div class="theme-contrast-grid">
+            <div class="theme-contrast-item">
+              <span>Text on Canvas</span>
+              <strong id="contrast-text-page">—</strong>
+            </div>
+            <div class="theme-contrast-item">
+              <span>Text on Surface</span>
+              <strong id="contrast-text-surface">—</strong>
+            </div>
+            <div class="theme-contrast-item">
+              <span>Button Ink on Accent</span>
+              <strong id="contrast-ink-accent">—</strong>
+            </div>
+          </div>
+        </div>
+
+        <details class="theme-css-export" id="theme-css-details">
+          <summary>
+            <span>Generated CSS Variables</span>
+          </summary>
+          <pre id="theme-css-preview"></pre>
+        </details>
+
+        <p class="character-form-error" id="theme-form-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button class="button button-quiet" id="cancel-theme-dialog-button" type="button">Cancel</button>
+          <button class="button button-primary" type="submit">Save theme</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>
