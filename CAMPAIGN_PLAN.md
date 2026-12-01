@@ -63,14 +63,54 @@ Wayfarer is a local-first Cepheus Deluxe campaign desk uniting **Stargazer**-sty
 
 ---
 
-## 3. Planned Next Steps (Roadmap)
-1. **Optional Feature (Future): Classic Cepheus / Traveller Career Rolls Toggle**:
-   - Opt-in campaign/chargen toggle (off by default to preserve strict Cepheus Deluxe rules) for Qualification, Survival, and Advancement rolls during multi-career progression.
+## 3. Planned Next Steps (Roadmap) — Completed
+
+### Phase A — World Creation, Subsectors & Speculative Trade *(Completed)*
+1. **[Completed] Subsector Map, World Creation & UWP Engine (`/Rules/World Creation.md`, `/Rules/Appendices.md` Appendix B, `/Rules/Tech Levels.md`)**:
+   - Implemented **Worlds & Subsector** workbench inside **GM Tools** (with Player-View public world cards and `hiddenFromPlayers` GM world/route flags) storing campaign systems under `wayfarer.worlds.v1` (`/world-rules.js`, `/world-trade-ui.js`).
+   - Implemented an **8×10 Subsector Hex Generator** (`4+` world presence on `1D`, `5+` Gas Giant presence on `2D`, configurable density) and full **12-step World Creation** (`Size 2D-2`, `Atmosphere 2D-7+Size`, `Hydrographics 2D-7+Size` with Size/Atmo DMs, `Population 2D-2` with Atmo/Hydro DMs, `Government 2D-7+Pop`, `Law Level 2D-7+Gov`, `Starport 2D-7+Pop`, `Tech Level 1D+DMs` with Minimum Survival TL floor, automatic **Trade Codes** calculation across all 18 tags, **Bases** `N/P/S/R` rolls, and **Travel Zones** `Normal/Amber/Red`).
+   - Parses and displays **Universal World Profiles (UWP)** (`Starport-Size-Atmo-Hydro-Pop-Gov-Law-TL` with pseudo-hex `A–G` support), auto-links **Communication Lines** (Class A/B + Naval) & **Trade Routes** (`Jump-1/2` paths within 4 hexes matching paired Trade Codes), and generates the formatted **World Presentation** summary.
+   - Auto-syncs the active campaign world's **Starport Class**, **Trade Codes**, **Law Level**, **Tech Level**, **Gas Giant** availability, and **Travel Zone** into Ship Operations, Jump Calculator, Items TL pricing warnings (`2×` off-world high-TL markup note + TL 0–16 reference drawer), and daily Legal Encounter checks.
+
+2. **[Completed] Speculative Trade & Smuggling Workbench (`/Rules/Trade and Smuggling.md`)**:
+   - Upgraded **Ships -> Cargo & Pax** with a full **Speculative Trade** workflow synced to the origin and destination worlds' Starport, Trade Codes, Law Level, and Travel Zone (`Normal/Amber/Red` Traffic & Safety DMs).
+   - Added **Find Supplier / Buyer** rolls (`Liaison/SOC 8+` Corporate, `Streetwise/INT 8+` Black-Market, `Carousing/SOC 8+` Private) with Starport `A–E` modifiers and cumulative `DM-1` retry tracking per week.
+   - Generates **Available Goods** (all 6 Common Goods + `1D + Starport DM` `D66` Trade Goods, gating results `61–65` to black-market dealers), calculates **Modified Price Table (`20%–200%`)** percentages with `INT`/`SOC DM + Liaison`, highest matching Trade Code DM, **Local Broker** commissions (`DM+1..+4` at `5%–20%` by Starport), and **Smuggling** checks (`2D >= Law Level` + `Slightly/Highly Illegal` `+1/+2` Sale DM).
+   - Added one-click **`D6, D6` Trade Complication** (*There Is A Problem With The Deal!*) and **`D66` Cargo Tag** generators attached to cargo lots (with `hiddenFromPlayers` toggle) and logged to the Roll Feed and Session Journal.
+
+### Phase B — Psionics, Vehicles, Environmental Hazards & Cheating Death *(Completed)*
+3. **[Completed] Full Psionics System & Equipment (`/Rules/Psionics.md`)**:
+   - Expanded character `psionics` into full talent progression in `/phase-b-rules.js` & `/phase-b-ui.js`: roll **`2D`** (or opt-in **Powerful Psions `1D+6`** campaign toggle) for **PSI**, grant **1 automatic talent**, and roll **`PSI 8+`** (`DM-1` per existing talent) to unlock **Awareness**, **Clairvoyance**, **Telekinesis**, **Telepathy**, and **Teleportation** across all 33 Cepheus Deluxe powers.
+   - Added **Active Desk Psionics Drawer** with live **PSI** point steppers, power filters (minimum PSI, cost, range), one-click **Power Activation & Overdraft** (excess PSI cost spilling automatically into **Stamina -> Lifeblood**), **8-Hour Rest** full PSI recovery, **Telepathic Combat** opposed current-PSI shield throws, and **Choke / Lift 1 kg / Lift 100 kg / Assault** resolution buttons in Personal Combat.
+   - Added **Psionic Booster (TL9)**, **Psionic Inhibitor (TL9)**, **Psionic Shield Helmet (TL8)**, and **Psionic Shield (TL13)** to `built-in-items.js` with active telepathic block/PSI-lock effects when equipped.
+
+4. **[Completed] Vehicles Catalog & Vehicle Combat Runner (`/Rules/Vehicles.md`, `/Rules/Personal and Vehicle Combat.md`)**:
+   - Added all **31 Cepheus Deluxe vehicles** across **Groundcraft**, **Watercraft**, **Aircraft**, and **Grav Vehicles** to `built-in-items.js` (`Vehicles` category) and synced `CARRIED_CRAFT_TEMPLATES` in `ship-data.js`, plus a **CE: SRD Armor Rating Converter** helper.
+   - Added a **Vehicle Combat** lane inside **Active Desk -> Personal Combat** implementing the **Position Ladder** (`1D + Driving/Watercraft/Aircraft/Grav Vehicle + Agility`, `4-` / `5–9` / `10+`), pursuit/ramming checks, **Unarmored / Light / Heavy** armor penetration & **1D Vehicle Hit Table**, **Active Countermeasures (`2D 7+`)**, and **Vehicle-to-Personnel (`3×` damage)** / **Personnel-to-Vehicle** attack resolution.
+
+5. **[Completed] Environmental Hazards & Cheating Death! Recovery (`/Rules/Environmental Hazards.md`, `/Rules/Appendices.md` Appendix C)**:
+   - Added an **Environmental Hazards** resolver in **Active Desk** for **Extreme Cold/Heat**, **Vacuum/Suffocation**, **Corrosive/Insidious Atmospheres** (suit breach timers), **Poison & Disease** (`END` throws + medical antidote/treatment DMs), **Gravity Acclimatization** (`STR/DEX` checks on unfamiliar `g`), and **Radiation Exposure** tracking.
+   - Added a **Cheating Death!** modal on dead/0-Lifeblood characters offering **Cyborg Conversion (TL9+, MCr 6, `Medicine/INT 10+`)** and **Bio Reconstruction (TL16, MCr 60, `Medicine/EDU 10+`)** with cumulative retry, time-since-death, and cryo-preservation DMs, automatic **Side Effect** application, and **75% price** cybernetic bundle installation during conversion.
+
+### Phase C — GM Encounter Generators, Bestiary, Prep Tools & Optional Rules *(Completed)*
+6. **[Completed] Starship, Social & Xenofauna Encounter Generators (`/Rules/Ships/Starship Encounters.md`, `/Rules/Social Encounters.md`, `/Rules/Xenofauna Encounters.md`)**:
+   - Added **GM Tools -> Encounters & Bestiary** (`/phase-c-rules.js`, `/phase-c-ui.js`) with `hiddenFromPlayers`, Roll Feed logging, and Session Journal insertion:
+     - **Starship Encounters**: Select **System Type** (*Middle of Nowhere* through *Core System*), check traffic encounter occurrence (`3+`–`6+`), roll **`2D` + Safety DM (`-1` to `+3`)** on the Ship Encounter Table, compute **Frequency & Range**, roll **Reaction**, and deploy straight into **Space Combat Runner**.
+     - **Social, Patron & Business Contact Generators**: Daily **Legal (`Law Level+`)** & **Random (`5+`)** checks, **NPC Reaction Roll (`2D`)**, all 6 **`D66` Encounter Tables** (*Starport, Bazaar, High Society, Common People, Criminal, Patron*), **Detailing NPCs** (Problem, Motivation, Build, Notable Characteristic), **Patron Tables**, and **Business Contact Tables**, plus one-click deployment of all **20 Sample NPCs** into Personal Combat.
+     - **Xenofauna Generator & Bestiary (`wayfarer.xenofauna.v1`)**: Full 4-step creature builder (**14 Terrain/Ecosystems** + `1D` movement `A/F/S/W` & Size DM -> **Animal Niche** & `2D` **15 Subtypes** with pack counts -> **Size `1-` to `20+`** weight/Stamina/Lifeblood/Damage Modifier -> **Natural Weapons** `2D+Niche DM`, **Natural Armor**, **Speed Multiplier**, and **Attack/Flee Reactions**), saved to a campaign bestiary and 1-click deployable into Personal Combat Encounters.
+
+7. **[Completed] Playable Alien Species & GM Prep Drawer (`/Rules/Appendices.md` Appendix D, `/Rules/Referee Advice.md`, `/Rules/Adventure Seeds.md`)**:
+   - **Appendix D Aliens in Character Creation**: Added opt-in **Species Selector** (`Human`, `Gray`, `Reptiloid (Male)`, `Reptiloid (Female)`, `Insectoid`) applying exact Cepheus Deluxe alien chargen rules (`Grays`: `1D` STR/END, `3D` DEX/INT, low-G immunity, `<TL10` med `-2`; `Reptiloids`: low-light `2×`, wall-clinging `Athletics/STR 8+`, heat resistance `50°C`, `+1 STR / -2 INT` or `+1 EDU / -2 STR`; `Insectoids`: start age `10` / age after term 3 at `22` / max `5` terms, `+2` natural chitin non-cumulative above Leather Jacket AR 2, `-2 EDU`, `+2` poison/disease, `10m` jump `6+`).
+   - **GM Prep & Seeds Drawer**: Browse **Adventure Seeds 1–6** with one-click **`1D` Complication** rolls pushed into Mission Beats/Journal, plus quick reference cards for **Careers in the Setting**, **Sample Factions (14)**, **High Level Play**, **Contacts**, and the **Super-Science Checklist** (hidden cleanly when Player View is active).
+
+8. **[Completed] Optional Feature: Classic Cepheus / Traveller Career Rolls Toggle**:
+   - Added opt-in campaign/chargen toggle (off by default to preserve strict Cepheus Deluxe rules) for Qualification, Survival, and Advancement rolls across all 12 careers during character progression.
 
 ---
 
 ## 4. Local-First Storage Keys
-- `wayfarer.campaigns.v1` & `wayfarer.activeCampaignId.v1` — Campaign metadata, calendar date, skill package, clocks, and hidden built-in item IDs.
+- `wayfarer.campaigns.v1` & `wayfarer.activeCampaignId.v1` — Campaign metadata, calendar date, skill package, clocks, active world ID, optional rules toggles (`powerfulPsions`, `classicCareerRolls`), and hidden built-in item IDs.
 - `wayfarer.viewMode.v1` — Workspace perspective (`"gm"` or `"player"`).
 - `wayfarer.journal.v1` — Session journal entries (with `gmNotes` & `hiddenFromPlayers`), mission beats, personal encounters, and campaign calendar events.
-- `wayfarer.characters.v1`, `wayfarer.items.v1`, `wayfarer.ships.v1`, `wayfarer.robots.v1`, `wayfarer.rollFeed.v1` — Scoped campaign records with optional `hiddenFromPlayers` visibility flags.
+- `wayfarer.characters.v1`, `wayfarer.items.v1`, `wayfarer.ships.v1`, `wayfarer.robots.v1`, `wayfarer.rollFeed.v1` — Scoped campaign records with optional `hiddenFromPlayers` visibility flags (including 31 Vehicles and 4 Psionic built-in items).
+- `wayfarer.worlds.v1` & `wayfarer.xenofauna.v1` — Campaign subsector worlds/routes/UWP records and generated xenofauna bestiary entries (included in Collision-Safe Campaign Pack export/import with Player-View `hiddenFromPlayers` filtering).

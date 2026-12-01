@@ -7,6 +7,8 @@
   const JOURNAL_STORAGE_KEY = "wayfarer.journal.v1";
   const ROLL_FEED_STORAGE_KEY = "wayfarer.rollFeed.v1";
   const ROBOTS_STORAGE_KEY = "wayfarer.robots.v1";
+  const WORLDS_STORAGE_KEY = "wayfarer.worlds.v1";
+  const XENOFAUNA_STORAGE_KEY = "wayfarer.xenofauna.v1";
 
   const DEFAULT_CAMPAIGN_ID = "campaign-starter";
 
@@ -250,7 +252,9 @@
       skillPackage: "",
       summary: "Crew log, ship manifest, and campaign operations.",
       activeShipId: "",
+      activeWorldId: "",
       hiddenBuiltInItemIds: [],
+      optionalRules: { powerfulPsions: false, classicCareerRolls: false },
       clocks: [
         { id: "clock-mortgage", label: "Next Ship Upkeep Due", segments: 4, filled: 0, hiddenFromPlayers: false },
         { id: "clock-contract", label: "Active Patron Contract", segments: 6, filled: 0, hiddenFromPlayers: false }
@@ -318,6 +322,16 @@
     return Array.isArray(loaded) ? loaded : [];
   })();
 
+  let worldsByCampaign = (() => {
+    const loaded = safeParseJson(WORLDS_STORAGE_KEY, {});
+    return loaded && typeof loaded === "object" && !Array.isArray(loaded) ? loaded : {};
+  })();
+
+  let xenofauna = (() => {
+    const loaded = safeParseJson(XENOFAUNA_STORAGE_KEY, []);
+    return Array.isArray(loaded) ? loaded : [];
+  })();
+
   function notifyChange(eventName = "wayfarer:campaigns-changed") {
     window.dispatchEvent(new Event(eventName));
   }
@@ -337,6 +351,14 @@
 
   function persistRobots() {
     safeSaveJson(ROBOTS_STORAGE_KEY, robots);
+  }
+
+  function persistWorlds() {
+    safeSaveJson(WORLDS_STORAGE_KEY, worldsByCampaign);
+  }
+
+  function persistXenofauna() {
+    safeSaveJson(XENOFAUNA_STORAGE_KEY, xenofauna);
   }
 
   function getViewMode() {
@@ -386,7 +408,14 @@
       skillPackage: String(data.skillPackage || ""),
       summary: String(data.summary || "").trim(),
       activeShipId: String(data.activeShipId || ""),
+      activeWorldId: String(data.activeWorldId || ""),
       hiddenBuiltInItemIds: Array.isArray(data.hiddenBuiltInItemIds) ? data.hiddenBuiltInItemIds : [],
+      optionalRules: data.optionalRules && typeof data.optionalRules === "object"
+        ? {
+            powerfulPsions: Boolean(data.optionalRules.powerfulPsions),
+            classicCareerRolls: Boolean(data.optionalRules.classicCareerRolls)
+          }
+        : { powerfulPsions: false, classicCareerRolls: false },
       clocks: Array.isArray(data.clocks) ? data.clocks : [
         { id: crypto.randomUUID(), label: "Active Mission Clock", segments: 6, filled: 0, hiddenFromPlayers: false }
       ],
@@ -449,14 +478,167 @@
     journalState.calendarEvents = (journalState.calendarEvents || []).filter((e) => e.campaignId !== id);
     delete journalState.encounters[id];
     if (journalState.spaceCombats) delete journalState.spaceCombats[id];
+    delete worldsByCampaign[id];
     rollFeed = rollFeed.filter((r) => r.campaignId !== id);
     robots = robots.filter((r) => r.campaignId !== id);
+    xenofauna = xenofauna.filter((x) => (x.campaignId || DEFAULT_CAMPAIGN_ID) !== id);
     persistCampaigns();
     persistJournal();
     persistRolls();
     persistRobots();
+    persistWorlds();
+    persistXenofauna();
     notifyChange();
     return true;
+  }
+
+  // Worlds & Subsector CRUD (wayfarer.worlds.v1)
+  function normalizeWorldRecord(raw) {
+    const WR = window.WorldRules;
+    const population = Math.min(10, Math.max(0, Number(raw?.population ?? 0)));
+    const size = Math.min(10, Math.max(0, Number(raw?.size ?? 5)));
+    const atmosphere = size === 0 ? 0 : Math.min(15, Math.max(0, Number(raw?.atmosphere ?? 6)));
+    const hydrographics = size <= 1 ? 0 : Math.min(10, Math.max(0, Number(raw?.hydrographics ?? 5)));
+    const government = population === 0 ? 0 : Math.min(15, Math.max(0, Number(raw?.government ?? 0)));
+    const lawLevel = (population === 0 || government === 0) ? 0 : Math.min(10, Math.max(0, Number(raw?.lawLevel ?? 0)));
+    const rawSp = String(raw?.starport || "C").toUpperCase();
+    const starport = ["A", "B", "C", "D", "E", "X"].includes(rawSp) ? rawSp : "C";
+    const techLevel = population === 0 && (raw?.techLevel === null || raw?.techLevel === "" || raw?.techLevel === undefined)
+      ? null
+      : Math.min(16, Math.max(0, Number(raw?.techLevel ?? 7)));
+
+    const world = {
+      id: raw?.id || crypto.randomUUID(),
+      hex: String(raw?.hex || "0101").padStart(4, "0"),
+      name: String(raw?.name || "New World").trim() || "New World",
+      starport,
+      size,
+      atmosphere,
+      hydrographics,
+      population,
+      government,
+      lawLevel,
+      techLevel,
+      gasGiant: Boolean(raw?.gasGiant),
+      allegiance: String(raw?.allegiance || "Independent").trim(),
+      travelZone: ["Normal", "Amber", "Red"].includes(raw?.travelZone) ? raw.travelZone : "Normal",
+      bases: Array.isArray(raw?.bases) ? raw.bases.filter((b) => ["N", "S", "R", "P"].includes(b)) : [],
+      tradeCodes: [],
+      hiddenFromPlayers: Boolean(raw?.hiddenFromPlayers),
+      notes: String(raw?.notes || ""),
+      updatedAt: raw?.updatedAt || new Date().toISOString()
+    };
+    world.tradeCodes = WR ? WR.computeTradeCodes(world) : (Array.isArray(raw?.tradeCodes) ? raw.tradeCodes : []);
+    return world;
+  }
+
+  function getSubsector(campaignId = getActiveCampaign().id, includeHidden = !isPlayerView()) {
+    const camp = campaigns.find((c) => c.id === campaignId) || getActiveCampaign();
+    const raw = worldsByCampaign[campaignId] || {
+      subsectorName: camp?.currentSystem || "Frontier Subsector",
+      worlds: [],
+      routes: []
+    };
+    const allWorlds = Array.isArray(raw.worlds) ? raw.worlds.map(normalizeWorldRecord) : [];
+    const visibleWorlds = includeHidden ? allWorlds : allWorlds.filter((w) => !w.hiddenFromPlayers);
+    const visibleIds = new Set(visibleWorlds.map((w) => w.id));
+    const allRoutes = Array.isArray(raw.routes) ? raw.routes : [];
+    const visibleRoutes = includeHidden
+      ? allRoutes
+      : allRoutes.filter((r) => !r.hiddenFromPlayers && visibleIds.has(r.fromWorldId) && visibleIds.has(r.toWorldId));
+    return {
+      subsectorName: String(raw.subsectorName || "Frontier Subsector"),
+      worlds: visibleWorlds,
+      routes: visibleRoutes
+    };
+  }
+
+  function saveSubsector(campaignId, data) {
+    const current = getSubsector(campaignId, true);
+    const nextWorlds = Array.isArray(data?.worlds) ? data.worlds.map(normalizeWorldRecord) : current.worlds;
+    const nextRoutes = Array.isArray(data?.routes) ? data.routes : current.routes;
+    worldsByCampaign[campaignId] = {
+      subsectorName: String(data?.subsectorName ?? current.subsectorName).trim() || "Frontier Subsector",
+      worlds: nextWorlds,
+      routes: nextRoutes
+    };
+    persistWorlds();
+    notifyChange("wayfarer:worlds-changed");
+    notifyChange("wayfarer:campaigns-changed");
+    return worldsByCampaign[campaignId];
+  }
+
+  function getWorlds(campaignId = getActiveCampaign().id, includeHidden = !isPlayerView()) {
+    return getSubsector(campaignId, includeHidden).worlds;
+  }
+
+  function getWorldById(worldId, campaignId = getActiveCampaign().id) {
+    if (!worldId) return null;
+    return getWorlds(campaignId, true).find((w) => w.id === worldId) || null;
+  }
+
+  function getActiveWorld(campaignId = getActiveCampaign().id) {
+    const campaign = campaigns.find((c) => c.id === campaignId) || getActiveCampaign();
+    const includeHidden = !isPlayerView();
+    const list = getWorlds(campaign.id, includeHidden);
+    if (!list.length) return null;
+    if (campaign.activeWorldId) {
+      const found = list.find((w) => w.id === campaign.activeWorldId);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function setActiveWorld(campaignId, worldId) {
+    const world = worldId ? getWorldById(worldId, campaignId) : null;
+    const WR = window.WorldRules;
+    const uwp = world && WR ? WR.formatUwp(world) : "";
+    const patch = {
+      activeWorldId: world ? world.id : ""
+    };
+    if (world) {
+      patch.currentSystem = `${world.name} (${world.hex} · ${uwp})`;
+    }
+    updateCampaign(campaignId, patch);
+    notifyChange("wayfarer:worlds-changed");
+  }
+
+  function saveWorld(campaignId, worldData) {
+    const sub = getSubsector(campaignId, true);
+    const record = normalizeWorldRecord({ ...worldData, updatedAt: new Date().toISOString() });
+    const exists = sub.worlds.some((w) => w.id === record.id);
+    const nextWorlds = exists
+      ? sub.worlds.map((w) => w.id === record.id ? record : w)
+      : [...sub.worlds.filter((w) => w.hex !== record.hex), record];
+    const nextRoutes = window.WorldRules
+      ? window.WorldRules.computeSubsectorRoutes(nextWorlds)
+      : sub.routes;
+    saveSubsector(campaignId, { ...sub, worlds: nextWorlds, routes: nextRoutes });
+    const camp = campaigns.find((c) => c.id === campaignId);
+    if (camp && camp.activeWorldId === record.id && window.WorldRules) {
+      updateCampaign(campaignId, { currentSystem: `${record.name} (${record.hex} · ${window.WorldRules.formatUwp(record)})` });
+    }
+    return record;
+  }
+
+  function deleteWorld(campaignId, worldId) {
+    const sub = getSubsector(campaignId, true);
+    const nextWorlds = sub.worlds.filter((w) => w.id !== worldId);
+    const nextRoutes = window.WorldRules
+      ? window.WorldRules.computeSubsectorRoutes(nextWorlds)
+      : (sub.routes || []).filter((r) => r.fromWorldId !== worldId && r.toWorldId !== worldId);
+    saveSubsector(campaignId, { ...sub, worlds: nextWorlds, routes: nextRoutes });
+    const camp = campaigns.find((c) => c.id === campaignId);
+    if (camp && camp.activeWorldId === worldId) {
+      updateCampaign(campaignId, { activeWorldId: "" });
+    }
+  }
+
+  function rebuildSubsectorRoutes(campaignId = getActiveCampaign().id) {
+    const sub = getSubsector(campaignId, true);
+    const nextRoutes = window.WorldRules ? window.WorldRules.computeSubsectorRoutes(sub.worlds) : sub.routes;
+    saveSubsector(campaignId, { ...sub, routes: nextRoutes });
+    return nextRoutes;
   }
 
   // Backward-compatible scoping helper for characters and ships
@@ -610,6 +792,8 @@
       return entry.worn && (item?.category || entry.category) === "Weapons";
     });
 
+    let psionicShieldActive = false;
+    let psionicInhibited = Boolean(ps.psionicInhibited);
     inventory.forEach((entry) => {
       const item = typeof resolveItemFn === "function" ? resolveItemFn(entry.itemId) : null;
       const cat = item?.category || entry.category;
@@ -617,7 +801,15 @@
       if (cat === "Weapons" && /^shield$/i.test(name.trim()) && (entry.worn || !anyWeaponEquipped)) {
         hasMeleeShield = true;
       }
+      if (/psionic shield/i.test(name) && (cat === "Cybernetics" || entry.worn)) {
+        psionicShieldActive = true;
+      }
       if (!entry.worn || cat !== "Armor") return;
+      if (/psionic shield helmet/i.test(name)) {
+        psionicShieldActive = true;
+        wornArmors.push({ itemId: entry.itemId, name, protection: "Blocks Telepathy", numericProtection: 0, isEnergyShield: false });
+        return;
+      }
       if (/energy shield/i.test(name)) {
         hasEnergyShield = true;
         wornArmors.push({ itemId: entry.itemId, name, protection: "Special", numericProtection: 0, isEnergyShield: true });
@@ -634,7 +826,9 @@
       }
     });
 
-    const totalArmor = wornArmor + effects.cyberArmor;
+    const isInsectoid = /\binsectoid\b/i.test(String(character?.species || ""));
+    const naturalArmor = isInsectoid && wornArmor <= 2 ? 2 : 0;
+    const totalArmor = wornArmor + naturalArmor + effects.cyberArmor;
     const statusTags = [];
     if (lifeblood <= 0) statusTags.push("Incapacitated / Dying");
     else if (lifeblood < maxLifeblood) statusTags.push(effects.hasBerserker ? "Wounded (Berserker active)" : "Wounded");
@@ -643,9 +837,14 @@
     if (wearingPoweredArmor) statusTags.push("Powered Armor (STR/DEX DM+2, Melee +4)");
     if (hasEnergyShield) statusTags.push("Energy Shield");
     if (hasMeleeShield) statusTags.push("Shield (DM-1 to hit)");
+    if (isInsectoid) statusTags.push(naturalArmor ? "Insectoid Chitin (+2 AR)" : "Insectoid Chitin (covered by heavy armor)");
+    if (psionicShieldActive) statusTags.push("Psionic Shield (Telepathy blocked, Psionics disabled)");
+    if (psionicInhibited) statusTags.push("Psionic Inhibitor (PSI 9+ to activate, no regen)");
     if (effects.cyberDissociation) statusTags.push("Cyber-Dissociation (DM-2 social)");
     if (socSqualorPenalty) statusTags.push("SOC 10+ Squalor (DM-2 high society)");
     if (medicalDebt > 0) statusTags.push(`Medical Debt (Cr ${medicalDebt.toLocaleString()})`);
+    const radsTotal = Math.max(0, Number(ps.rads || 0));
+    if (radsTotal > 0) statusTags.push(`Rads ${radsTotal}`);
 
     return {
       maxStamina,
@@ -658,6 +857,7 @@
       fatigued,
       socSqualorPenalty,
       totalArmor,
+      naturalArmor,
       wornArmor,
       wornArmorName,
       wornArmors,
@@ -1395,7 +1595,12 @@
     return {
       round: Math.max(1, Number(raw?.round || 1)),
       combatants,
-      combatLog: Array.isArray(raw?.combatLog) ? raw.combatLog.slice(0, 40) : []
+      combatLog: Array.isArray(raw?.combatLog) ? raw.combatLog.slice(0, 40) : [],
+      vehicleMode: ["tactical", "chase", "dogfight"].includes(raw?.vehicleMode) ? raw.vehicleMode : "tactical",
+      vehicleChaseTurn: Math.min(5, Math.max(1, Number(raw?.vehicleChaseTurn || 1))),
+      vehicles: Array.isArray(raw?.vehicles) ? raw.vehicles : [],
+      vehicleLog: Array.isArray(raw?.vehicleLog) ? raw.vehicleLog.slice(0, 40) : [],
+      suitBreachTimers: Array.isArray(raw?.suitBreachTimers) ? raw.suitBreachTimers : []
     };
   }
 
@@ -2235,6 +2440,74 @@
     notifyChange("wayfarer:robots-changed");
   }
 
+  // Xenofauna Bestiary CRUD (wayfarer.xenofauna.v1)
+  function normalizeXenofaunaRecord(raw) {
+    return {
+      id: raw?.id || crypto.randomUUID(),
+      campaignId: raw?.campaignId || DEFAULT_CAMPAIGN_ID,
+      worldId: String(raw?.worldId || ""),
+      worldName: String(raw?.worldName || ""),
+      name: String(raw?.name || "Unnamed Xenoform").trim() || "Unnamed Xenoform",
+      terrainId: String(raw?.terrainId || "clear"),
+      terrainLabel: String(raw?.terrainLabel || "Clear"),
+      movementCode: String(raw?.movementCode || "W"),
+      movementType: String(raw?.movementType || "Walking"),
+      movementLetter: String(raw?.movementLetter || "W"),
+      niche: String(raw?.niche || "Herbivore"),
+      subtype: String(raw?.subtype || "Grazer"),
+      subtypeRaw: String(raw?.subtypeRaw || raw?.subtype || "Grazer"),
+      packDice: String(raw?.packDice || ""),
+      surpriseDm: Number(raw?.surpriseDm || 0),
+      sizeLabel: String(raw?.sizeLabel || "7"),
+      weightKg: Math.max(1, Number(raw?.weightKg || 100)),
+      staminaFormula: String(raw?.staminaFormula || "2D"),
+      lifebloodFormula: String(raw?.lifebloodFormula || "5D"),
+      staminaMax: Math.max(1, Number(raw?.staminaMax || 7)),
+      lifebloodMax: Math.max(1, Number(raw?.lifebloodMax || 16)),
+      damageModifier: String(raw?.damageModifier || "—"),
+      weaponLabel: String(raw?.weaponLabel || "Claws"),
+      weaponDamageBase: String(raw?.weaponDamageBase || "2D"),
+      weaponDamageEffective: String(raw?.weaponDamageEffective || "2D"),
+      attacksPerRound: Math.max(1, Number(raw?.attacksPerRound || 1)),
+      weapons: Array.isArray(raw?.weapons) ? raw.weapons : [{ name: "Claws", damage: "2D", dm: 0 }],
+      armor: Math.max(0, Number(raw?.armor || 0)),
+      speedMeters: Math.max(0, Number(raw?.speedMeters ?? 20)),
+      reactions: raw?.reactions && typeof raw.reactions === "object"
+        ? { attack: String(raw.reactions.attack || "8+"), flee: String(raw.reactions.flee || "6-") }
+        : { attack: "8+", flee: "6-" },
+      traits: String(raw?.traits || ""),
+      notes: String(raw?.notes || ""),
+      hiddenFromPlayers: Boolean(raw?.hiddenFromPlayers),
+      updatedAt: raw?.updatedAt || new Date().toISOString()
+    };
+  }
+
+  function getXenofauna(campaignId = getActiveCampaign().id, includeHidden = !isPlayerView()) {
+    return xenofauna
+      .filter((x) => (x.campaignId || DEFAULT_CAMPAIGN_ID) === campaignId && (includeHidden || !x.hiddenFromPlayers))
+      .map(normalizeXenofaunaRecord);
+  }
+
+  function saveXenofauna(creatureData) {
+    const campaignId = creatureData?.campaignId || getActiveCampaign().id;
+    const record = normalizeXenofaunaRecord({
+      ...creatureData,
+      campaignId,
+      updatedAt: new Date().toISOString()
+    });
+    const idx = xenofauna.findIndex((x) => x.id === record.id);
+    xenofauna = idx < 0 ? [record, ...xenofauna] : xenofauna.map((x) => (x.id === record.id ? record : x));
+    persistXenofauna();
+    notifyChange("wayfarer:xenofauna-changed");
+    return record;
+  }
+
+  function deleteXenofauna(id) {
+    xenofauna = xenofauna.filter((x) => x.id !== id);
+    persistXenofauna();
+    notifyChange("wayfarer:xenofauna-changed");
+  }
+
   // Export & Collision-safe Import
   function buildCampaignPack(campaignId, allCharacters, allItems, allShips, options = {}) {
     const playerSafe = options.playerSafe ?? isPlayerView();
@@ -2248,7 +2521,11 @@
 
     const enc = getEncounter(campaign.id);
     const filteredEnc = playerSafe
-      ? { ...enc, combatants: (enc.combatants || []).filter((u) => !u.hiddenFromPlayers) }
+      ? {
+          ...enc,
+          combatants: (enc.combatants || []).filter((u) => !u.hiddenFromPlayers),
+          vehicles: (enc.vehicles || []).filter((v) => !v.hiddenFromPlayers)
+        }
       : enc;
 
     const spaceCombat = getSpaceCombat(campaign.id);
@@ -2267,13 +2544,17 @@
       .filter((s) => (s.campaignId || DEFAULT_CAMPAIGN_ID) === campaign.id)
       .filter((s) => !playerSafe || !s.hiddenFromPlayers);
     const exportedItems = (allItems || []).filter((i) => !playerSafe || !i.hiddenFromPlayers);
+    const subsector = getSubsector(campaign.id, !playerSafe);
+    const safeCampaign = playerSafe && campaign.activeWorldId && !subsector.worlds.some((w) => w.id === campaign.activeWorldId)
+      ? { ...campaign, activeWorldId: "" }
+      : campaign;
 
     return {
       format: "wayfarer-campaign-pack",
       version: 2,
       playerSafeExport: playerSafe,
       exportedAt: new Date().toISOString(),
-      campaign,
+      campaign: safeCampaign,
       journal: {
         sessions,
         beats: getBeats(campaign.id, !playerSafe),
@@ -2281,6 +2562,8 @@
         encounter: filteredEnc,
         spaceCombat: filteredSpaceCombat
       },
+      worlds: subsector,
+      xenofauna: getXenofauna(campaign.id, !playerSafe),
       characters: campaignCharacters,
       ships: campaignShips,
       robots: getRobots(campaign.id, !playerSafe),
@@ -2349,11 +2632,33 @@
         : []
     }));
 
+    const incomingWorlds = Array.isArray(payload.worlds?.worlds) ? payload.worlds.worlds : [];
+    const mappedWorlds = incomingWorlds.map((w) => ({
+      ...normalizeWorldRecord(w),
+      id: remapId(w.id)
+    }));
+    const incomingRoutes = Array.isArray(payload.worlds?.routes) ? payload.worlds.routes : [];
+    const mappedRoutes = incomingRoutes.map((r) => ({
+      ...r,
+      id: crypto.randomUUID(),
+      fromWorldId: idMap.get(r.fromWorldId) || r.fromWorldId,
+      toWorldId: idMap.get(r.toWorldId) || r.toWorldId
+    }));
+
     const newCampaign = addCampaign({
       ...sourceCampaign,
       id: targetCampaignId,
-      activeShipId: sourceCampaign.activeShipId ? (idMap.get(sourceCampaign.activeShipId) || "") : ""
+      activeShipId: sourceCampaign.activeShipId ? (idMap.get(sourceCampaign.activeShipId) || "") : "",
+      activeWorldId: sourceCampaign.activeWorldId ? (idMap.get(sourceCampaign.activeWorldId) || "") : ""
     });
+
+    if (payload.worlds) {
+      saveSubsector(newCampaign.id, {
+        subsectorName: payload.worlds.subsectorName || newCampaign.currentSystem || "Frontier Subsector",
+        worlds: mappedWorlds,
+        routes: mappedRoutes
+      });
+    }
 
     const sessions = Array.isArray(payload.journal?.sessions) ? payload.journal.sessions : [];
     const beats = Array.isArray(payload.journal?.beats) ? payload.journal.beats : [];
@@ -2369,6 +2674,15 @@
     }
 
     mappedRobots.forEach((r) => saveRobot(r));
+
+    const incomingXenofauna = Array.isArray(payload.xenofauna) ? payload.xenofauna : [];
+    const mappedXenofauna = incomingXenofauna.map((x) => ({
+      ...normalizeXenofaunaRecord(x),
+      id: remapId(x.id),
+      campaignId: newCampaign.id,
+      worldId: x.worldId ? (idMap.get(x.worldId) || x.worldId) : ""
+    }));
+    mappedXenofauna.forEach((x) => saveXenofauna(x));
 
     const incomingRolls = Array.isArray(payload.rollFeed) ? payload.rollFeed : [];
     if (incomingRolls.length) {
@@ -2389,7 +2703,9 @@
         ships: mappedShips.length,
         sessions: sessions.length,
         robots: mappedRobots.length,
-        events: calendarEvents.length
+        xenofauna: mappedXenofauna.length,
+        events: calendarEvents.length,
+        worlds: mappedWorlds.length
       }
     };
   }
@@ -2473,6 +2789,21 @@
     getRobots,
     saveRobot,
     deleteRobot,
+
+    getXenofauna,
+    saveXenofauna,
+    deleteXenofauna,
+    normalizeXenofaunaRecord,
+
+    getSubsector,
+    saveSubsector,
+    getWorlds,
+    getWorldById,
+    getActiveWorld,
+    setActiveWorld,
+    saveWorld,
+    deleteWorld,
+    rebuildSubsectorRoutes,
 
     buildCampaignPack,
     importCampaignPack

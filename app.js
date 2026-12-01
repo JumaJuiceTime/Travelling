@@ -178,7 +178,9 @@ function loadCharacters() {
     && (psi.trained === undefined || typeof psi.trained === "boolean")
     && (psi.psi === undefined || Number.isFinite(Number(psi.psi)))
     && (psi.psiCurrent === undefined || Number.isFinite(Number(psi.psiCurrent)))
+    && (psi.dissipateShield === undefined || Number.isFinite(Number(psi.dissipateShield)))
     && (psi.talent === undefined || typeof psi.talent === "string")
+    && (psi.talents === undefined || (Array.isArray(psi.talents) && psi.talents.every((t) => typeof t === "string")))
     && (psi.notes === undefined || typeof psi.notes === "string");
   const isValidCharacter = (character) => character
     && typeof character.id === "string"
@@ -806,8 +808,14 @@ function renderCard(character) {
   const contactCount = (character.contacts || []).length;
   const enemyCount = (character.enemies || []).length;
   const hasPsi = Boolean(character.psionics?.trained || Number(character.psionics?.psi) > 0 || (character.traits || []).includes("Latent Psion"));
+  const normPsi = window.PhaseBRules?.normalizeCharacterPsionics
+    ? window.PhaseBRules.normalizeCharacterPsionics(character)
+    : null;
+  const talentLabel = normPsi?.talents?.length
+    ? normPsi.talents.join(", ")
+    : (character.psionics?.talent || "");
   const psiTag = hasPsi
-    ? `PSI <strong>${Number(character.psionics?.psiCurrent ?? character.psionics?.psi ?? 1)}/${Number(character.psionics?.psi || 1)}</strong>${character.psionics?.talent ? ` (${escapeHtml(character.psionics.talent)})` : ""}`
+    ? `PSI <strong>${Number(character.psionics?.psiCurrent ?? character.psionics?.psi ?? 1)}/${Number(character.psionics?.psi || 1)}</strong>${talentLabel ? ` (${escapeHtml(talentLabel)})` : ""}`
     : "";
   const networkTag = contactCount || enemyCount
     ? `${contactCount ? `${contactCount} contact${contactCount === 1 ? "" : "s"}` : ""}${contactCount && enemyCount ? " · " : ""}${enemyCount ? `${enemyCount} enem${enemyCount === 1 ? "y" : "ies"}` : ""}`
@@ -839,6 +847,7 @@ function renderCard(character) {
     <div class="character-load ${load.statusClass}">${load.used} / ${load.lightLimit} items · ${escapeHtml(load.label)}</div>
     <div class="card-actions">
       <button class="text-button ship-edit-button" type="button" data-open-active-char="${escapeHtml(character.id)}">Active desk</button>
+      ${derived && derived.lifeblood <= 0 ? `<button class="text-button" type="button" data-open-cheating-death="${escapeHtml(character.id)}">Cheating Death!</button>` : ""}
       ${!isPlayer ? `<button class="text-button" type="button" data-toggle-char-hidden="${escapeHtml(character.id)}">${character.hiddenFromPlayers ? "Show to players" : "Hide from players"}</button>` : ""}
       <button class="text-button" type="button" data-delete="${escapeHtml(character.id)}" aria-label="Delete ${escapeHtml(character.name)}">Remove character</button>
     </div>
@@ -1021,7 +1030,31 @@ function renderWeaponAspectReference() {
     .join("");
 }
 
+function renderTechLevelsReference() {
+  const tlGrid = document.querySelector("#tech-levels-grid");
+  if (!tlGrid || !window.WorldRules?.TECH_LEVELS) return;
+  const activeWorld = window.CampaignStore?.getActiveWorld?.();
+  const activeTl = activeWorld && activeWorld.techLevel !== null && activeWorld.techLevel !== undefined
+    ? Number(activeWorld.techLevel)
+    : null;
+  const metaEl = document.querySelector("#tech-levels-drawer-meta");
+  const summaryEl = document.querySelector("#items-world-tl-summary");
+  if (metaEl) {
+    metaEl.textContent = activeWorld
+      ? `Active World: ${activeWorld.name} · TL ${activeTl !== null ? activeTl : "None"} (Starport ${activeWorld.starport})`
+      : "Set an active world in GM Tools → Worlds to flag off-world 2× pricing";
+  }
+  if (summaryEl && activeWorld) {
+    const isolated = activeWorld.starport === "E" || activeWorld.starport === "X";
+    summaryEl.innerHTML = `<strong>${escapeHtml(activeWorld.name)} (${escapeHtml(window.WorldRules.formatUwp(activeWorld))})</strong> · Local Tech Level <strong>${activeTl !== null ? activeTl : "None"}</strong> (${isolated ? "Frontier/No Starport — off-world high-TL gear may be unavailable locally" : "Interstellar trade — items above local TL normally cost 2× Cr"}).`;
+  }
+  tlGrid.innerHTML = window.WorldRules.TECH_LEVELS
+    .map((row) => `<div class="weapon-aspect-item ${activeTl === row.tl ? "is-active-tl-row" : ""}"><strong>TL ${row.tl}${activeTl === row.tl ? " · ACTIVE WORLD" : ""}</strong><span>${escapeHtml(row.characteristics)}${row.historical && row.historical !== "—" ? ` <em>(${escapeHtml(row.historical)})</em>` : ""}</span></div>`)
+    .join("");
+}
+
 function renderItems() {
+  renderTechLevelsReference();
   const query = itemSearchInput.value.trim().toLocaleLowerCase();
   const category = itemCategoryFilter.value;
   const sourceFilter = itemSourceFilter ? itemSourceFilter.value : "";
@@ -1226,18 +1259,37 @@ function renderItemCard(item) {
   const isHidden = window.CampaignStore?.isItemHiddenForPlayers(item);
   const cyberPoints = getCyberPointCost(item);
   const dmgSpec = parseRollableDamage(item.damage);
+  const activeWorld = window.CampaignStore?.getActiveWorld?.();
+  const worldTl = activeWorld && activeWorld.techLevel !== null && activeWorld.techLevel !== undefined
+    ? Number(activeWorld.techLevel)
+    : null;
+  const itemTlNum = item.techLevel === "" || item.techLevel === null || item.techLevel === undefined ? null : Number(item.techLevel);
+  const aboveWorldTl = worldTl !== null && itemTlNum !== null && Number.isFinite(itemTlNum) && itemTlNum > worldTl;
+  const offWorldCostNote = aboveWorldTl
+    ? `Off-world TL (${item.cost !== "" && Number.isFinite(Number(item.cost)) ? `2× = Cr ${(Number(item.cost) * 2).toLocaleString()}` : "2× cost"})`
+    : "";
+
+  const isVehicle = item.category === "Vehicles";
   const details = [
     item.techLevel === "" ? "" : `TL ${escapeHtml(item.techLevel)}`,
     item.cost === "" ? "" : `Cr ${Number(item.cost).toLocaleString()}`,
+    offWorldCostNote,
     item.damage ? `Dmg ${escapeHtml(item.damage)}` : "",
-    item.range ? `Range ${escapeHtml(item.range)}m` : "",
+    item.range ? `Range ${escapeHtml(item.range)}${isVehicle ? "" : "m"}` : "",
     item.magazine ? `Mag ${escapeHtml(item.magazine)}` : "",
     item.ammoCost ? `Ammo ${escapeHtml(item.ammoCost)}` : "",
     item.avHits ? `${escapeHtml(item.avHits)} AV hits` : "",
-    `${item.encumbrance ?? 1} item${item.encumbrance === 1 ? "" : "s"}`,
+    isVehicle ? "" : `${item.encumbrance ?? 1} item${item.encumbrance === 1 ? "" : "s"}`,
     item.cyberGrade ? `Grade ${escapeHtml(item.cyberGrade)} · ${cyberPoints} CP` : "",
-    item.protection ? `Protection ${escapeHtml(String(item.protection))}` : "",
+    item.protection ? `${isVehicle ? "Armor" : "Protection"} ${escapeHtml(String(item.protection))}` : "",
     item.skill ? escapeHtml(item.skill) : "",
+    isVehicle && item.agility !== undefined ? `Agility ${item.agility >= 0 ? `+${item.agility}` : item.agility}` : "",
+    isVehicle && item.speed ? `Speed ${escapeHtml(String(item.speed))}` : "",
+    isVehicle && item.crew ? `Crew ${escapeHtml(String(item.crew))}` : "",
+    isVehicle && item.passengers ? `Pax ${escapeHtml(String(item.passengers))}` : "",
+    isVehicle && item.cargo ? `Cargo ${escapeHtml(String(item.cargo))}` : "",
+    isVehicle && item.weapons ? `Weapons: ${escapeHtml(String(item.weapons))}` : "",
+    isVehicle && item.features ? `Features: ${escapeHtml(String(item.features))}` : "",
     item.capacityMultiplier > 1 ? `Capacity ×${item.capacityMultiplier} when worn` : "",
     item.aspects ? `Aspects: ${escapeHtml(item.aspects)}` : ""
   ].filter(Boolean);
@@ -1646,10 +1698,102 @@ function computeAgingAdjustments(agingEntry, agingTechDm = 0) {
   return { adjustments, spec, total, autoOutcome: parts.join(", ") };
 }
 
+function getActiveSpeciesProfile() {
+  const raw = document.querySelector("#character-species")?.value?.trim() || "Human";
+  if (window.PhaseCRules?.resolveAlienSpecies) {
+    return window.PhaseCRules.resolveAlienSpecies(raw);
+  }
+  return { id: "Human", label: "Human (Standard)", attrMods: {}, startAge: 18, agingAfterTerm: 3, maxTerms: 7, naturalArmor: 0, rollFormula: null, traits: [] };
+}
+
+function syncSpeciesUiState({ autoApplyAgeAndCustom = false } = {}) {
+  const profile = getActiveSpeciesProfile();
+  const helper = document.querySelector("#species-traits-helper");
+  if (helper) {
+    helper.textContent = profile.traits.length ? profile.traits.join(" · ") : "Standard human rules.";
+  }
+  const grayBtn = document.querySelector("#roll-gray-stats-button");
+  if (grayBtn) {
+    grayBtn.hidden = Boolean(editingCharacterId) || profile.id !== "Gray";
+  }
+  const ageHelper = document.querySelector("#character-age-helper");
+  if (ageHelper) {
+    if (rollTermLengthInput.checked) {
+      ageHelper.textContent = `Optional rule: roll 1D6 years for each term (starts at age ${profile.startAge}).`;
+    } else if (profile.id === "Insectoid") {
+      ageHelper.textContent = "Insectoid: starts at age 10 + 4 years/term (aging after Term 3 / age 22, max 5 terms).";
+    } else {
+      ageHelper.textContent = "Normally 18 + 4 years per career term.";
+    }
+  }
+  if (autoApplyAgeAndCustom && !editingCharacterId) {
+    const ageEl = document.querySelector("#character-age");
+    if (ageEl && (!ageEl.value || Number(ageEl.value) === 18 || Number(ageEl.value) === 10)) {
+      const terms = Math.max(1, Number(careerTermsInput.value || 1));
+      ageEl.value = String(profile.startAge + Math.max(0, terms - 1) * 4);
+    }
+    if (profile.id === "Gray" && !customCharacteristicsInput.checked) {
+      customCharacteristicsInput.checked = true;
+      syncCharacteristicControls();
+    }
+  }
+}
+
+function getClassicCareerSpec(careerName) {
+  return window.PhaseCRules?.CLASSIC_CAREER_ROLLS?.[careerName] || null;
+}
+
+let classicCareerResults = {};
+
+function renderClassicCareerRollsBox(generation) {
+  const toggle = document.querySelector("#classic-career-rolls-toggle");
+  const box = document.querySelector("#classic-career-rolls-box");
+  if (!box || !toggle) return;
+  if (!toggle.checked || editingCharacterId) {
+    box.hidden = true;
+    return;
+  }
+  const careerName = document.querySelector("#character-career")?.value.trim() || "";
+  const spec = getClassicCareerSpec(careerName);
+  const terms = Math.max(1, Number(generation?.terms || 1));
+  const activeIdx = terms - 1;
+  const termCareer = generation?.careerSkills?.[activeIdx]?.career || careerName;
+  const termSpec = getClassicCareerSpec(termCareer) || spec;
+  if (!termSpec) {
+    box.hidden = false;
+    box.innerHTML = `<p class="section-helper"><strong>Classic Career Rolls Active:</strong> Choose a listed career above to roll Qualification, Survival, and Advancement.</p>`;
+    return;
+  }
+  const priorCareers = new Set((generation?.careerSkills || []).slice(0, activeIdx).map((c) => c.career).filter((c) => c && c !== termCareer)).size;
+  const getStatDm = (statKey) => {
+    const val = getCharacteristicScore(statKey, terms, generation);
+    return window.CampaignStore?.getCharacteristicDm ? window.CampaignStore.getCharacteristicDm(val) : Math.floor((val - 6) / 3);
+  };
+  const qDm = getStatDm(termSpec.qual.stat) - priorCareers;
+  const sDm = getStatDm(termSpec.surv.stat);
+  const aDm = getStatDm(termSpec.adv.stat);
+  const res = classicCareerResults[activeIdx] || {};
+  box.hidden = false;
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <strong>Term ${terms} (${escapeHtml(termCareer)}) · Classic Optional Career Throws</strong>
+      <small class="field-helper">Non-canonical opt-in mode</small>
+    </div>
+    <div class="character-card-actions" style="margin-top:8px;">
+      <button class="button button-quiet" type="button" data-classic-roll="qual" data-classic-term="${activeIdx}">Qualification (${termSpec.qual.stat.toUpperCase()} ${termSpec.qual.target}+ · DM${qDm >= 0 ? `+${qDm}` : qDm})</button>
+      <button class="button button-quiet" type="button" data-classic-roll="surv" data-classic-term="${activeIdx}">Survival (${termSpec.surv.stat.toUpperCase()} ${termSpec.surv.target}+ · DM${sDm >= 0 ? `+${sDm}` : sDm})</button>
+      <button class="button button-quiet" type="button" data-classic-roll="adv" data-classic-term="${activeIdx}">Advancement (${termSpec.adv.stat.toUpperCase()} ${termSpec.adv.target}+ · DM${aDm >= 0 ? `+${aDm}` : aDm})</button>
+    </div>
+    ${(res.qual || res.surv || res.adv) ? `<p class="section-helper" style="margin-top:8px;">${[res.qual, res.surv, res.adv].filter(Boolean).join(" · ")}</p>` : ""}
+  `;
+}
+
 function getCharacteristicEvaluation(key, throughTerm = Number.POSITIVE_INFINITY, generation = null) {
   const baseScore = Number(form.elements.namedItem(key).value || 0);
   if (editingCharacterId) return { score: baseScore, unclampedScore: baseScore, hitCrisis: false, crisisTerms: [] };
   const gen = generation || readGenerationCore();
+  const speciesProfile = getActiveSpeciesProfile();
+  const speciesDelta = baseScore > 0 ? Number(speciesProfile.attrMods?.[key] || 0) : 0;
   const careerSkills = gen.careerSkills || [];
   const fallbackCareer = gen.trackedCareer || document.querySelector("#character-career").value.trim();
   const limit = Number.isFinite(throughTerm) ? Math.min(throughTerm, careerSkills.length) : careerSkills.length;
@@ -1731,11 +1875,13 @@ function getCharacteristicEvaluation(key, throughTerm = Number.POSITIVE_INFINITY
     });
   }
 
-  let running = baseScore + careerIncreases + eventDelta;
+  const postSpeciesBase = baseScore > 0 ? Math.max(1, baseScore + speciesDelta) : 0;
+  let running = postSpeciesBase + careerIncreases + eventDelta;
   let unclampedScore = running;
   let hitCrisis = false;
   const crisisTerms = [];
-  const agingLimit = Number.isFinite(throughTerm) ? Math.min(7, throughTerm) : 7;
+  const maxCareerTerms = getActiveSpeciesProfile().maxTerms || 7;
+  const agingLimit = Number.isFinite(throughTerm) ? Math.min(maxCareerTerms, throughTerm) : maxCareerTerms;
   (gen.aging || []).forEach((agingEntry) => {
     if (!agingEntry || Number(agingEntry.term) > agingLimit) return;
     const adjDelta = Number(agingEntry.adjustments?.[key] || 0);
@@ -4002,17 +4148,23 @@ function renderGenerationRows(generation = readGeneration()) {
           </label>
         </div>`;
       } else if (lifeDetailNum === 2) {
+        const powerfulPsions = Boolean(window.CampaignStore?.getActiveCampaign()?.optionalRules?.powerfulPsions);
+        const psiDice = powerfulPsions ? 1 : 2;
+        const psiBonus = powerfulPsions ? 6 : 0;
+        const psiLabel = powerfulPsions ? "PSI Strength · 1D+6 (Powerful Psions)" : "PSI Strength · 2D6";
+        const psiBtnLabel = powerfulPsions ? "Roll 1D+6" : "Roll 2D6";
+        const psiPlaceholder = powerfulPsions ? "1D+6" : "2D6";
         lifeSpecialHtml = `<div class="psionics-training-box">
           <div class="connection-outcome-head">
             <strong>Psionics · Basic Psionic Training unlocked</strong>
             <span class="connection-kind-badge is-contact">PSIONIC</span>
           </div>
-          <p class="section-helper">Roll 2D6 for PSI strength and pick your starting Psionic Talent. These transfer automatically to your Character Sheet.</p>
+          <p class="section-helper">Roll ${powerfulPsions ? "1D+6 (Powerful Psions campaign rule)" : "2D6"} for PSI strength and pick your starting Psionic Talent. These transfer automatically to your Character Sheet.</p>
           <div class="psionics-training-grid">
-            <label class="field"><span>PSI Strength · 2D6</span>
+            <label class="field"><span>${psiLabel}</span>
               <div class="event-injury-controls">
-                <input id="life-psi-score-${index}" data-life-psi-score="${index}" type="number" min="1" max="18" value="${escapeHtml(entry.psiScore || "")}" inputmode="numeric" placeholder="2D6">
-                <button class="button button-quiet dice-button" type="button" data-roll-sides="2" data-roll-target="life-psi-score-${index}">Roll 2D6</button>
+                <input id="life-psi-score-${index}" data-life-psi-score="${index}" type="number" min="1" max="18" value="${escapeHtml(entry.psiScore || "")}" inputmode="numeric" placeholder="${psiPlaceholder}">
+                <button class="button button-quiet dice-button" type="button" data-roll-sides="${psiDice}" ${psiBonus ? `data-roll-bonus="${psiBonus}"` : ""} data-roll-target="life-psi-score-${index}">${psiBtnLabel}</button>
               </div>
             </label>
             <label class="field"><span>Primary Psionic Talent</span>
@@ -4182,7 +4334,7 @@ function renderGenerationRows(generation = readGeneration()) {
             <button class="button button-quiet dice-button" type="button" data-roll-sides="1" data-roll-target="term-years-${index}" ${termYearsLocked ? "disabled" : ""}>Roll 1D6</button>
           </div>
         </label>
-        <p class="section-helper">Age after this term: ${18 + generation.events.slice(0, index).reduce((sum, termEvent) => sum + (Number(termEvent.termYears) || 4), 0) + (Number(entry.termYears) || 0)}.</p>
+        <p class="section-helper">Age after this term: ${getActiveSpeciesProfile().startAge + generation.events.slice(0, index).reduce((sum, termEvent) => sum + (Number(termEvent.termYears) || 4), 0) + (Number(entry.termYears) || 0)}.</p>
       </div>` : ""}
       </article>
     </section>`;
@@ -4305,19 +4457,20 @@ function renderGenerationRows(generation = readGeneration()) {
   const lastEvent = generation.events?.[activeIdx];
   const lastIsPrison = Boolean(generation.careerSkills?.[activeIdx]?.isPrison);
   const prisonTriggered = doesEventTriggerPrison(lastEvent, activeIdx, generation);
+  const maxTermsAllowed = getActiveSpeciesProfile().maxTerms || 7;
   const prisonBtn = document.querySelector("#prison-term-button");
   if (prisonBtn) {
-    prisonBtn.hidden = !prisonTriggered || terms >= 7;
+    prisonBtn.hidden = !prisonTriggered || terms >= maxTermsAllowed;
     prisonBtn.textContent = lastIsPrison ? "Serve another Prison term" : "Serve Prison term";
   }
   const continueBtn = document.querySelector("#continue-career-button");
   if (continueBtn) {
-    continueBtn.disabled = terms >= 7 || prisonTriggered;
+    continueBtn.disabled = terms >= maxTermsAllowed || prisonTriggered;
     continueBtn.textContent = lastIsPrison
       ? (Number(lastEvent?.roll) === 3 ? "Escape into Rogue career" : `Resume ${returnCareer || "previous career"}`)
       : "Continue for another term";
   }
-  document.querySelector("#switch-career-button").disabled = terms >= 7 || prisonTriggered;
+  document.querySelector("#switch-career-button").disabled = terms >= maxTermsAllowed || prisonTriggered;
   traitRows.innerHTML = (traitCount || autoTraits.length)
     ? `<p class="generation-subheading">Traits · choose up to ${traitCount}</p>`
       + (autoTraits.length ? `<p class="section-helper">Event traits earned automatically: <strong>${autoTraits.map(escapeHtml).join(", ")}</strong></p>` : "")
@@ -4338,6 +4491,7 @@ function renderGenerationRows(generation = readGeneration()) {
     : "";
 
   renderGenerationConnectionsSummary(generation, careerName, derivedConnections);
+  renderClassicCareerRollsBox(generation);
   updateTraitDescriptions();
   updateAgingPreviews();
   updateEventPreviews();
@@ -4895,16 +5049,17 @@ function updateIronManDeathState() {
   const generation = readGeneration();
   const terms = generation.terms;
   const activeIdx = Math.max(0, terms - 1);
+  const maxTermsAllowed = getActiveSpeciesProfile().maxTerms || 7;
   const prisonTriggered = doesEventTriggerPrison(generation.events?.[activeIdx], activeIdx, generation);
   const prisonBtn = document.querySelector("#prison-term-button");
-  if (prisonBtn) prisonBtn.hidden = !prisonTriggered || terms >= 7;
+  if (prisonBtn) prisonBtn.hidden = !prisonTriggered || terms >= maxTermsAllowed;
   document.querySelector("#career-progression-actions").querySelectorAll("button").forEach((button) => {
     if (button.id === "muster-out-button") {
       button.disabled = isDead;
     } else if (button.id === "prison-term-button") {
-      button.disabled = isDead || terms >= 7;
+      button.disabled = isDead || terms >= maxTermsAllowed;
     } else {
-      button.disabled = isDead || terms >= 7 || prisonTriggered;
+      button.disabled = isDead || terms >= maxTermsAllowed || prisonTriggered;
     }
   });
   document.querySelector("#career-switch-picker").querySelectorAll("button, select").forEach((control) => {
@@ -4922,11 +5077,12 @@ function setCareerProgressError(message = "") {
 function updateCareerAge(previousTerms, nextTerms, musteredOut = false) {
   const ageInput = document.querySelector("#character-age");
   const generation = readGeneration();
+  const baseAge = getActiveSpeciesProfile().startAge;
   const completedTerms = musteredOut ? nextTerms : previousTerms;
   const termYears = (term) => generation.rollTermLength
     ? Number(generation.events[term]?.termYears) || 4
     : 4;
-  const previousAge = 18 + generation.events.slice(0, Math.max(0, completedTerms - 1))
+  const previousAge = baseAge + generation.events.slice(0, Math.max(0, completedTerms - 1))
     .reduce((total, _event, term) => total + termYears(term), 0);
   const nextAge = previousAge + (completedTerms ? termYears(completedTerms - 1) : 0);
   if (!ageInput.value || Number(ageInput.value) === previousAge || Number(ageInput.value) === nextAge) {
@@ -5069,8 +5225,9 @@ function startNextCareerTerm(careerName, options = {}) {
   const currentCareerInput = document.querySelector("#character-career").value.trim();
   const generation = ensureCareerTracking(readGeneration(), currentCareerInput);
   const previousTerms = generation.terms;
-  if (previousTerms >= 7) {
-    setCareerProgressError("Character generation supports up to seven career terms.");
+  const maxTermsAllowed = getActiveSpeciesProfile().maxTerms || 7;
+  if (previousTerms >= maxTermsAllowed) {
+    setCareerProgressError(`Character generation supports up to ${maxTermsAllowed} career terms for ${getActiveSpeciesProfile().label}.`);
     return;
   }
 
@@ -5150,13 +5307,24 @@ function syncSheetPsionicsVisibility(character = null) {
   const isSheet = Boolean(editingCharacterId);
   const target = character || (isSheet ? characters.find((c) => c.id === editingCharacterId) : null);
   const psiMaxInput = document.querySelector("#character-psi-max");
+  const fieldsEl = document.querySelector("#character-psionics-fields");
+  const unlockBtn = document.querySelector("#unlock-character-psionics-button");
+  const addTalentBtn = document.querySelector("#roll-psi-additional-talent-button");
   const hasPsi = Boolean(
     target?.psionics?.trained
     || Number(target?.psionics?.psi || 0) > 0
     || Number(psiMaxInput?.value || 0) > 0
     || (target?.traits || []).includes("Latent Psion")
+    || characterPsionicsSection.dataset.unlocked === "true"
   );
-  characterPsionicsSection.hidden = !(isSheet && hasPsi);
+  characterPsionicsSection.hidden = !isSheet;
+  if (fieldsEl) fieldsEl.hidden = !hasPsi;
+  if (unlockBtn) {
+    const powerfulPsions = Boolean(window.CampaignStore?.getActiveCampaign()?.optionalRules?.powerfulPsions);
+    unlockBtn.textContent = powerfulPsions ? "Awaken Psionics (Roll 1D+6)" : "Awaken Psionics (Roll 2D6)";
+    unlockBtn.hidden = hasPsi;
+  }
+  if (addTalentBtn) addTalentBtn.hidden = !hasPsi;
 }
 
 function setCharacterEditorMode(character) {
@@ -5222,19 +5390,29 @@ function resetForm() {
   const psiMaxEl = document.querySelector("#character-psi-max");
   const psiTalentEl = document.querySelector("#character-psi-talent");
   const psiNotesEl = document.querySelector("#character-psi-notes");
+  const psiRollStatusEl = document.querySelector("#character-psi-talent-roll-status");
+  if (characterPsionicsSection) delete characterPsionicsSection.dataset.unlocked;
   if (psiCurrEl) psiCurrEl.value = "0";
   if (psiMaxEl) psiMaxEl.value = "0";
   if (psiTalentEl) psiTalentEl.value = "";
   if (psiNotesEl) psiNotesEl.value = "";
+  if (psiRollStatusEl) psiRollStatusEl.textContent = "";
+  document.querySelectorAll("[data-sheet-psi-talent]").forEach((cb) => { cb.checked = false; });
   renderSheetConnections();
   careerTrackingEnabled = true;
   trackedCareerName = "";
   careerMusteredOut = false;
+  classicCareerResults = {};
   ironManRuleInput.checked = false;
+  const classicToggle = document.querySelector("#classic-career-rolls-toggle");
+  if (classicToggle) {
+    classicToggle.checked = Boolean(window.CampaignStore?.getActiveCampaign()?.optionalRules?.classicCareerRolls);
+  }
   careerTermsInput.value = "1";
   document.querySelector("#character-age").value = "18";
   document.querySelector("#character-career").value = "";
   updateCareerDescription();
+  syncSpeciesUiState();
   ATTRIBUTE_KEYS.forEach((key) => {
     form.elements.namedItem(key).value = "";
   });
@@ -5309,9 +5487,10 @@ function openEditor(character = null) {
     homeworldTypeInput.value = generation.homeworldType;
     updateHomeworldSkillOptions(generation.homeworldSkill);
     careerTermsInput.value = String(generation.terms);
-    if (!character.age) document.querySelector("#character-age").value = String(18 + generation.terms * 4);
+    if (!character.age) document.querySelector("#character-age").value = String(getActiveSpeciesProfile().startAge + generation.terms * 4);
     bonusBenefitsInput.value = String(generation.bonusBenefits);
     agingTechDmInput.value = String(generation.agingTechDm);
+    syncSpeciesUiState();
 
     if (Array.isArray(character.contacts) || Array.isArray(character.enemies)) {
       currentSheetConnections = [
@@ -5335,6 +5514,9 @@ function openEditor(character = null) {
     if (sheetDebtEl) sheetDebtEl.value = String(Math.max(0, Number(character.playState?.medicalDebt || 0)));
 
     const hasLatent = (character.traits || []).includes("Latent Psion");
+    const normPsi = window.PhaseBRules?.normalizeCharacterPsionics
+      ? window.PhaseBRules.normalizeCharacterPsionics(character)
+      : null;
     const psiMax = Number(character.psionics?.psi ?? (hasLatent ? 1 : 0));
     const psiCurrent = Number(character.psionics?.psiCurrent ?? psiMax);
     const psiCurrEl = document.querySelector("#character-psi-current");
@@ -5345,6 +5527,10 @@ function openEditor(character = null) {
     if (psiMaxEl) psiMaxEl.value = String(psiMax);
     if (psiTalentEl) psiTalentEl.value = character.psionics?.talent || "";
     if (psiNotesEl) psiNotesEl.value = character.psionics?.notes || (hasLatent && !character.psionics ? "Latent Psion trait (1 PSI point; select 1 minor talent)" : "");
+    const learnedTalents = new Set(normPsi?.talents || []);
+    document.querySelectorAll("[data-sheet-psi-talent]").forEach((cb) => {
+      cb.checked = learnedTalents.has(cb.dataset.sheetPsiTalent);
+    });
 
     renderGenerationRows(generation);
     renderInventory();
@@ -5427,11 +5613,15 @@ function readForm() {
       const psiVal = psiEvent
         ? (Number(psiEvent.psiScore || 0) || (hasLatent ? 1 : 0))
         : 1;
+      const pickedTalent = psiEvent?.psiTalent || "";
+      const coreTalents = ["Awareness", "Clairvoyance", "Telekinesis", "Telepathy", "Teleportation"];
+      const matchedCore = coreTalents.filter((t) => pickedTalent.toLocaleLowerCase().includes(t.toLocaleLowerCase()));
       psionics = {
         trained: Boolean(psiEvent),
         psi: psiVal,
         psiCurrent: psiVal,
-        talent: psiEvent?.psiTalent || "",
+        talent: pickedTalent,
+        ...(matchedCore.length ? { talents: matchedCore } : {}),
         notes: psiEvent?.psiNotes || (psiEvent ? "Unusual Event: basic Psionic training" : "Latent Psion trait (1 PSI point; select 1 minor talent)")
       };
     }
@@ -5459,14 +5649,20 @@ function readForm() {
         ...(conn.convertedFrom ? { convertedFrom: conn.convertedFrom } : {})
       }));
     const hasLatent = combinedTraits.includes("Latent Psion");
-    if ((characterPsionicsSection && !characterPsionicsSection.hidden) || existingCharacter.psionics || hasLatent) {
-      const psiMax = Math.min(30, Math.max(0, Math.trunc(Number(document.querySelector("#character-psi-max")?.value || 0))));
-      const psiCurr = Math.min(30, Math.max(0, Math.trunc(Number(document.querySelector("#character-psi-current")?.value || 0))));
+    const sheetTalents = Array.from(document.querySelectorAll("[data-sheet-psi-talent]:checked"))
+      .map((cb) => cb.dataset.sheetPsiTalent)
+      .filter(Boolean);
+    const psiMaxVal = Math.min(30, Math.max(0, Math.trunc(Number(document.querySelector("#character-psi-max")?.value || 0))));
+    const psiCurrVal = Math.min(30, Math.max(0, Math.trunc(Number(document.querySelector("#character-psi-current")?.value || 0))));
+    const psiFieldsOpen = Boolean(document.querySelector("#character-psionics-fields") && !document.querySelector("#character-psionics-fields").hidden);
+    if (psiFieldsOpen || existingCharacter.psionics || hasLatent || psiMaxVal > 0 || sheetTalents.length > 0) {
       psionics = {
-        trained: Boolean(existingCharacter.psionics?.trained || psiMax > 0),
-        psi: psiMax,
-        psiCurrent: psiCurr,
-        talent: document.querySelector("#character-psi-talent")?.value.trim() || "",
+        trained: Boolean(existingCharacter.psionics?.trained || psiMaxVal > 0 || characterPsionicsSection?.dataset.unlocked === "true"),
+        psi: psiMaxVal,
+        psiCurrent: psiCurrVal,
+        dissipateShield: Number(existingCharacter.psionics?.dissipateShield || 0),
+        talent: document.querySelector("#character-psi-talent")?.value.trim() || sheetTalents.join(", "),
+        talents: sheetTalents,
         notes: document.querySelector("#character-psi-notes")?.value.trim() || ""
       };
     }
@@ -5645,6 +5841,74 @@ document.querySelector("#import-button")?.addEventListener("click", () => docume
 document.querySelector("#import-file-input")?.addEventListener("change", handleImportFile);
 document.querySelector("#randomize-array-button")?.addEventListener("click", randomizeStandardArray);
 document.querySelector("#clear-array-button")?.addEventListener("click", clearStandardArray);
+document.querySelector("#roll-gray-stats-button")?.addEventListener("click", () => {
+  if (!window.PhaseCRules?.rollGrayCharacteristics) return;
+  const rolled = window.PhaseCRules.rollGrayCharacteristics();
+  customCharacteristicsInput.checked = true;
+  ATTRIBUTE_KEYS.forEach((key) => {
+    form.elements.namedItem(key).value = String(rolled[key]);
+  });
+  syncCharacteristicControls();
+  validateCharacteristics(false);
+  renderInventory();
+  renderGenerationRows(readGeneration());
+  updateSkillCheckModifiers();
+  window.CampaignStore?.publishRoll({
+    actorName: document.querySelector("#character-name")?.value.trim() || "Gray Character",
+    source: "chargen",
+    formula: "1D STR/END, 3D DEX/INT, 2D EDU/SOC",
+    dice: [],
+    modifier: 0,
+    total: 0,
+    outcome: `STR ${rolled.str}, DEX ${rolled.dex}, END ${rolled.end}`,
+    summary: `INT ${rolled.int}, EDU ${rolled.edu}, SOC ${rolled.soc}`
+  });
+});
+document.querySelector("#character-species")?.addEventListener("input", () => {
+  syncSpeciesUiState({ autoApplyAgeAndCustom: true });
+  renderGenerationRows(readGeneration());
+});
+document.querySelector("#character-species")?.addEventListener("change", () => {
+  syncSpeciesUiState({ autoApplyAgeAndCustom: true });
+  renderGenerationRows(readGeneration());
+});
+document.querySelector("#classic-career-rolls-toggle")?.addEventListener("change", () => {
+  renderClassicCareerRollsBox(readGeneration());
+});
+document.querySelector("#classic-career-rolls-box")?.addEventListener("click", (event) => {
+  const btn = event.target.closest("[data-classic-roll]");
+  if (!btn) return;
+  const kind = btn.dataset.classicRoll;
+  const termIdx = Number(btn.dataset.classicTerm || 0);
+  const generation = readGeneration();
+  const termCareer = generation?.careerSkills?.[termIdx]?.career || document.querySelector("#character-career")?.value.trim() || "";
+  const spec = getClassicCareerSpec(termCareer);
+  if (!spec || !spec[kind]) return;
+  const statVal = getCharacteristicScore(spec[kind].stat, termIdx + 1, generation);
+  let dm = window.CampaignStore?.getCharacteristicDm ? window.CampaignStore.getCharacteristicDm(statVal) : Math.floor((statVal - 6) / 3);
+  if (kind === "qual") {
+    const priorCareers = new Set((generation?.careerSkills || []).slice(0, termIdx).map((c) => c.career).filter((c) => c && c !== termCareer)).size;
+    dm -= priorCareers;
+  }
+  const d1 = Math.floor(Math.random() * 6) + 1;
+  const d2 = Math.floor(Math.random() * 6) + 1;
+  const total = d1 + d2 + dm;
+  const ok = total >= spec[kind].target;
+  const labelMap = { qual: "Qualification", surv: "Survival", adv: "Advancement" };
+  const resultText = `${labelMap[kind]} [${d1}+${d2}${dm >= 0 ? `+${dm}` : dm}=${total} vs ${spec[kind].target}+]: ${ok ? "SUCCESS" : kind === "surv" ? "FAILED (Muster Out / Mishap)" : "FAILED"}`;
+  classicCareerResults[termIdx] = { ...(classicCareerResults[termIdx] || {}), [kind]: resultText };
+  window.CampaignStore?.publishRoll({
+    actorName: document.querySelector("#character-name")?.value.trim() || "Chargen",
+    source: "chargen",
+    formula: `${termCareer} ${labelMap[kind]} (${spec[kind].stat.toUpperCase()} ${spec[kind].target}+)`,
+    dice: [d1, d2],
+    modifier: dm,
+    total,
+    outcome: ok ? "Success" : "Failed",
+    summary: resultText
+  });
+  renderClassicCareerRollsBox(generation);
+});
 ATTRIBUTE_KEYS.forEach((key) => {
   const select = form.querySelector(`[data-array-select="${key}"]`);
   if (select) {
@@ -6237,45 +6501,108 @@ document.querySelector("#roll-custom-unskilled-button").addEventListener("click"
   }
   openSkillCheck(name);
 });
+document.querySelector("#unlock-character-psionics-button")?.addEventListener("click", () => {
+  const powerfulPsions = Boolean(window.CampaignStore?.getActiveCampaign()?.optionalRules?.powerfulPsions);
+  const diceCount = powerfulPsions ? 1 : 2;
+  const bonus = powerfulPsions ? 6 : 0;
+  const rolled = Array.from({ length: diceCount }, () => Math.floor(Math.random() * 6) + 1);
+  const psiScore = rolled.reduce((a, b) => a + b, 0) + bonus;
+  const psiMaxEl = document.querySelector("#character-psi-max");
+  const psiCurrEl = document.querySelector("#character-psi-current");
+  const statusEl = document.querySelector("#character-psi-talent-roll-status");
+  if (psiMaxEl) psiMaxEl.value = String(psiScore);
+  if (psiCurrEl) psiCurrEl.value = String(psiScore);
+  if (characterPsionicsSection) characterPsionicsSection.dataset.unlocked = "true";
+  syncSheetPsionicsVisibility();
+  if (statusEl) statusEl.textContent = `Awakened PSI ${psiScore} (${powerfulPsions ? "1D+6 Powerful Psions" : "2D6"}). Check 1 free starting talent below.`;
+  if (window.CampaignStore) {
+    const actorName = document.querySelector("#character-name").value.trim() || "Psion";
+    window.CampaignStore.publishRoll({
+      actorName,
+      source: "personal",
+      formula: powerfulPsions ? "Awaken PSI (1D+6)" : "Awaken PSI (2D)",
+      dice: rolled,
+      modifier: bonus,
+      total: psiScore,
+      outcome: `PSI ${psiScore}`,
+      summary: `${actorName} awakened Psionic Potential: PSI ${psiScore}`
+    });
+  }
+});
+
+document.querySelector("#roll-psi-additional-talent-button")?.addEventListener("click", () => {
+  const psiVal = Number(document.querySelector("#character-psi-max")?.value || 0);
+  const checkedTalents = Array.from(document.querySelectorAll("[data-sheet-psi-talent]:checked"))
+    .map((cb) => cb.dataset.sheetPsiTalent)
+    .filter(Boolean);
+  const statusEl = document.querySelector("#character-psi-talent-roll-status");
+  if (!window.PhaseBRules?.rollAdditionalTalentCheck) return;
+  const res = window.PhaseBRules.rollAdditionalTalentCheck(psiVal, checkedTalents.length);
+  const modStr = res.mod >= 0 ? `+${res.mod}` : `${res.mod}`;
+  const summary = `Additional Talent check [${res.dice.join("+")} ${modStr} = ${res.total} vs 8+] -> ${res.success ? "Success! Check one new talent below." : "Failed (cannot learn another talent this attempt)."}`;
+  if (statusEl) statusEl.textContent = summary;
+  if (window.CampaignStore) {
+    const actorName = document.querySelector("#character-name").value.trim() || "Psion";
+    window.CampaignStore.publishRoll({
+      actorName,
+      source: "personal",
+      formula: `Additional Psionic Talent (PSI 8+ · DM ${modStr})`,
+      dice: res.dice,
+      modifier: res.mod,
+      total: res.total,
+      target: 8,
+      outcome: res.success ? "Talent Unlocked" : "Failed",
+      summary: `${actorName} ${summary}`
+    });
+  }
+});
+
 form.addEventListener("click", (event) => {
   const rollButton = event.target.closest("[data-roll-sides]");
   if (!rollButton) return;
 
   const sides = Number(rollButton.dataset.rollSides);
   const multiplier = Number(rollButton.dataset.rollMultiplier || 1);
+  const bonus = Number(rollButton.dataset.rollBonus || 0);
   const target = document.querySelector(`#${rollButton.dataset.rollTarget}`);
   if (!target || !Number.isInteger(sides) || sides < 1) return;
   const dice = Math.min(6, Math.max(1, sides));
   const rolled = Array.from({ length: dice }, () => Math.floor(Math.random() * 6) + 1);
   const baseTotal = rolled.reduce((total, die) => total + die, 0);
-  const result = baseTotal * (Number.isFinite(multiplier) && multiplier > 0 ? multiplier : 1);
+  const result = baseTotal * (Number.isFinite(multiplier) && multiplier > 0 ? multiplier : 1) + (Number.isFinite(bonus) ? bonus : 0);
   target.value = String(result);
   target.dispatchEvent(new Event("input", { bubbles: true }));
   target.dispatchEvent(new Event("change", { bubbles: true }));
   updateAgingPreviews();
   if (window.CampaignStore) {
     const actorName = document.querySelector("#character-name").value.trim() || "Career Gen";
+    const formulaLabel = `${dice}D${multiplier > 1 ? ` × ${multiplier.toLocaleString()}` : ""}${bonus ? ` + ${bonus}` : ""}`;
     const formatted = multiplier > 1 ? `Cr ${result.toLocaleString()}` : String(result);
     window.CampaignStore.publishRoll({
       actorName,
       source: "career",
-      formula: multiplier > 1 ? `${dice}D × ${multiplier.toLocaleString()}` : `${dice}D`,
+      formula: formulaLabel,
       dice: rolled,
-      modifier: 0,
+      modifier: bonus,
       total: result,
       outcome: `Rolled ${formatted}`,
-      summary: `Creation roll (${multiplier > 1 ? `${dice}D × ${multiplier.toLocaleString()}` : `${dice}D`}): ${formatted}`
+      summary: `Creation roll (${formulaLabel}): ${formatted}`
     });
   }
 });
 
 grid.addEventListener("click", (event) => {
   const activeButton = event.target.closest("[data-open-active-char]");
+  const cdButton = event.target.closest("[data-open-cheating-death]");
   const toggleHiddenBtn = event.target.closest("[data-toggle-char-hidden]");
   const editButton = event.target.closest("[data-edit]");
   const deleteButton = event.target.closest("[data-delete]");
   if (activeButton) {
     showView("active");
+    return;
+  }
+  if (cdButton) {
+    window.WayfarerPhaseBUI?.openCheatingDeathDialog(cdButton.dataset.openCheatingDeath);
     return;
   }
   if (toggleHiddenBtn) {
@@ -6348,7 +6675,9 @@ if (itemStorageError) {
 }
 
 renderWeaponAspectReference();
+renderTechLevelsReference();
 render();
+window.addEventListener("wayfarer:worlds-changed", renderItems);
 if (storageError) {
   showNotice(`Saved data could not be loaded: ${storageError.message}`, true, true);
 }

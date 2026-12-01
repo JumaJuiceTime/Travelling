@@ -54,11 +54,17 @@
     <script src="./trait-data.js" defer></script>
     <script src="./skills-data.js" defer></script>
     <script src="./ship-data.js" defer></script>
+    <script src="./world-rules.js" defer></script>
+    <script src="./phase-b-rules.js" defer></script>
+    <script src="./phase-c-rules.js" defer></script>
     <script src="./campaign-store.js" defer></script>
     <script src="./ship-builder.js" defer></script>
     <script src="./app.js" defer></script>
     <script src="./jump-rules.js" defer></script>
     <script src="./jump-view.js" defer></script>
+    <script src="./world-trade-ui.js" defer></script>
+    <script src="./phase-b-ui.js" defer></script>
+    <script src="./phase-c-ui.js" defer></script>
     <script src="./campaign-ui.js" defer></script>
     <script src="./themes.js" defer></script>
   </head>
@@ -273,6 +279,16 @@
               <div class="weapon-rules-body">
                 <p class="weapon-rules-summary"><strong>Ranged attacks:</strong> Effective range throws Gun Combat/DEX or Heavy Weapons/DEX <strong>8+</strong>; beyond Effective up to Max range throws <strong>10+</strong> (all rifle-sized weapons require two hands). <strong>Thrown grenades:</strong> Athletics/DEX 8+ (range STR×4 / STR×8), deviation 2D + margin of failure (double for launchers; 2D − Effect beyond Effective). <strong>Heavy weapons:</strong> 3 encumbrance items (belts/rockets 1 each). <strong>Gunnery:</strong> Vehicle or fixed tripod mount; direct hits on unpowered personnel are lethal.</p>
                 <div class="weapon-aspect-grid" id="weapon-aspect-grid"></div>
+              </div>
+            </details>
+            <details class="weapon-rules-drawer" id="tech-levels-drawer">
+              <summary>
+                <span>Tech Levels 0–16 &amp; Active World Market Availability</span>
+                <small id="tech-levels-drawer-meta">Set an active world in GM Tools → Worlds to flag off-world 2× pricing</small>
+              </summary>
+              <div class="weapon-rules-body">
+                <p class="weapon-rules-summary" id="items-world-tl-summary">On worlds with interstellar trade, a world's Tech Level denotes local manufacturing capacity; higher-TL gear is normally available at <strong>2× list cost</strong> (or unavailable on isolated worlds). Items exceeding your active world's TL are flagged on cards below.</p>
+                <div class="weapon-aspect-grid" id="tech-levels-grid"></div>
               </div>
             </details>
             <div class="character-grid item-grid" id="item-grid"></div>
@@ -508,7 +524,9 @@
             <option value="">All sources</option>
             <option value="skill">Skill checks</option>
             <option value="jump">Jump ops</option>
-            <option value="ship">Ship &amp; trade</option>
+            <option value="ship">Ship &amp; freight</option>
+            <option value="trade">Speculative trade</option>
+            <option value="world">Worlds &amp; encounters</option>
             <option value="combat">Space combat</option>
             <option value="personal">Personal combat</option>
             <option value="weapon">Weapon damage</option>
@@ -552,6 +570,20 @@
           <label class="field field-wide">
             <span>Campaign summary</span>
             <textarea id="campaign-form-summary" rows="3" maxlength="800" placeholder="Premise, patron objectives, or current situation..."></textarea>
+          </label>
+          <label class="custom-characteristics-toggle field-wide">
+            <input id="campaign-form-powerful-psions" type="checkbox">
+            <span>
+              <strong>Optional Rule: Powerful Psions (1D+6 starting PSI)</strong>
+              <small>Off by default (standard 2D6). When enabled, Life Event Psionic Training rolls 1D+6 (7–12 PSI).</small>
+            </span>
+          </label>
+          <label class="custom-characteristics-toggle field-wide">
+            <input id="campaign-form-classic-careers" type="checkbox">
+            <span>
+              <strong>Optional Rule: Classic Career Rolls (Qualify / Survive / Advance)</strong>
+              <small>Off by default (canonical Cepheus Deluxe skips entry/survival throws). Enables optional 2D+stat qualification, survival, and advancement rolls.</small>
+            </span>
           </label>
         </div>
         <div class="dialog-actions">
@@ -929,8 +961,16 @@
             <input id="character-name" name="name" required maxlength="80" placeholder="e.g. Alex Venn">
           </label>
           <label class="field">
-            <span>Species</span>
-            <input id="character-species" name="species" maxlength="60" placeholder="e.g. Human">
+            <span>Species (Human / Appendix D Aliens)</span>
+            <input id="character-species" name="species" list="species-options" maxlength="60" placeholder="Human">
+            <datalist id="species-options">
+              <option value="Human"></option>
+              <option value="Gray"></option>
+              <option value="Reptiloid (Male)"></option>
+              <option value="Reptiloid (Female)"></option>
+              <option value="Insectoid"></option>
+            </datalist>
+            <small class="field-helper" id="species-traits-helper" aria-live="polite">Standard human rules.</small>
           </label>
           <label class="field">
             <span>Age</span>
@@ -986,6 +1026,7 @@
             <p class="section-helper" id="characteristic-helper">Assign 5, 6, 7, 8, 9, and 10 exactly once—5 is lowest, 10 highest. Click each stat to pick from the remaining options, or randomize.</p>
           </div>
           <div class="characteristic-actions" id="characteristic-actions">
+            <button class="button button-quiet vital-btn" id="roll-gray-stats-button" type="button" hidden>Roll Gray Stats (1D/3D)</button>
             <button class="button button-quiet vital-btn" id="randomize-array-button" type="button">Randomize array</button>
             <button class="text-button" id="clear-array-button" type="button">Clear</button>
           </div>
@@ -1043,7 +1084,15 @@
                 <small>Roll 1D6 for the number of years in each term instead of using 4 years.</small>
               </span>
             </label>
+            <label class="custom-characteristics-toggle iron-man-toggle field-wide" for="classic-career-rolls-toggle">
+              <input id="classic-career-rolls-toggle" type="checkbox">
+              <span>
+                <strong>Optional rule: Classic Career Rolls (Qualify / Survive / Advance)</strong>
+                <small>Off by default (strict Cepheus Deluxe omits entry/survival throws). Check or set in Campaign Settings to roll 2D+Stat throws per term.</small>
+              </span>
+            </label>
           </div>
+          <div id="classic-career-rolls-box" class="phaseb-result-box" style="margin-bottom:12px;" hidden></div>
           <p class="section-helper generation-rule-note">Complete each term in order. Roll each career event when ready; its result and effects will appear in the event box.</p>
           <p class="section-helper generation-rule-note">Career skill selections are tracked automatically. Event and benefit skill gains are added to the same skill sheet.</p>
           <p class="generation-progress" id="career-progress-summary" aria-live="polite"></p>
@@ -1100,7 +1149,11 @@
           <div class="form-section-heading">
             <div>
               <p class="eyebrow">PSIONICS</p>
-              <p class="section-helper" id="character-psionics-title">Track PSI points and psionic talents unlocked via career events or Latent Psion.</p>
+              <p class="section-helper" id="character-psionics-title">Track PSI points and psionic talents unlocked via career events, Latent Psion, or mid-campaign awakening.</p>
+            </div>
+            <div class="characteristic-actions" id="character-psi-header-actions">
+              <button class="button button-quiet vital-btn" id="unlock-character-psionics-button" type="button">Awaken Psionics (Roll 2D6)</button>
+              <button class="button button-quiet vital-btn" id="roll-psi-additional-talent-button" type="button" hidden>Roll PSI 8+ (Add Talent)</button>
             </div>
           </div>
           <div class="form-grid" id="character-psionics-fields">
@@ -1112,8 +1165,19 @@
               <span>Max PSI</span>
               <input id="character-psi-max" type="number" min="0" max="30" value="0">
             </label>
+            <div class="field field-wide">
+              <span>Learned Psionic Talents (PSI 8+ with DM-1 per existing talent)</span>
+              <div id="character-psi-talents" class="phaseb-sheet-talents">
+                <label class="inline-check"><input type="checkbox" data-sheet-psi-talent="Awareness"><span>Awareness</span></label>
+                <label class="inline-check"><input type="checkbox" data-sheet-psi-talent="Clairvoyance"><span>Clairvoyance</span></label>
+                <label class="inline-check"><input type="checkbox" data-sheet-psi-talent="Telekinesis"><span>Telekinesis</span></label>
+                <label class="inline-check"><input type="checkbox" data-sheet-psi-talent="Telepathy"><span>Telepathy</span></label>
+                <label class="inline-check"><input type="checkbox" data-sheet-psi-talent="Teleportation"><span>Teleportation</span></label>
+              </div>
+              <small class="field-helper" id="character-psi-talent-roll-status"></small>
+            </div>
             <label class="field field-wide">
-              <span>Psionic talent / powers</span>
+              <span>Psionic talent / focus summary</span>
               <input id="character-psi-talent" maxlength="160" placeholder="e.g. Telepathy, Sense, Clairvoyance">
             </label>
             <label class="field field-wide">

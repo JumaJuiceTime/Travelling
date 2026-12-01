@@ -151,6 +151,10 @@
     document.querySelector("#campaign-form-date").value = campaign?.inGameDate || Store.formatCampaignDate(1105, 1, 1);
     document.querySelector("#campaign-form-package").value = campaign?.skillPackage || "";
     document.querySelector("#campaign-form-summary").value = campaign?.summary || "";
+    const powerfulPsiEl = document.querySelector("#campaign-form-powerful-psions");
+    if (powerfulPsiEl) powerfulPsiEl.checked = Boolean(campaign?.optionalRules?.powerfulPsions);
+    const classicCareersEl = document.querySelector("#campaign-form-classic-careers");
+    if (classicCareersEl) classicCareersEl.checked = Boolean(campaign?.optionalRules?.classicCareerRolls);
     campaignDialog.showModal();
     document.querySelector("#campaign-form-name").focus();
   }
@@ -170,12 +174,16 @@
     campaignForm.addEventListener("submit", (event) => {
       event.preventDefault();
       const id = document.querySelector("#campaign-form-id").value;
+      const existing = id ? Store.getCampaigns().find((c) => c.id === id) : null;
+      const powerfulPsions = Boolean(document.querySelector("#campaign-form-powerful-psions")?.checked);
+      const classicCareerRolls = Boolean(document.querySelector("#campaign-form-classic-careers")?.checked);
       const data = {
         name: document.querySelector("#campaign-form-name").value.trim(),
         currentSystem: document.querySelector("#campaign-form-system").value.trim(),
         inGameDate: document.querySelector("#campaign-form-date").value.trim(),
         skillPackage: document.querySelector("#campaign-form-package").value,
-        summary: document.querySelector("#campaign-form-summary").value.trim()
+        summary: document.querySelector("#campaign-form-summary").value.trim(),
+        optionalRules: { ...(existing?.optionalRules || {}), powerfulPsions, classicCareerRolls }
       };
       if (id) Store.updateCampaign(id, data);
       else Store.addCampaign(data);
@@ -486,7 +494,8 @@
                 <div class="vital-steppers">
                   <button class="button button-quiet vital-btn" type="button" data-delta-lb="${escapeHtml(c.id)}" data-delta="-1">-1</button>
                   <button class="button button-quiet vital-btn" type="button" data-delta-lb="${escapeHtml(c.id)}" data-delta="1">+1</button>
-                  <button class="button button-quiet vital-btn" type="button" data-rest-full="${escapeHtml(c.id)}" title="8h rest clears Fatigue and heals Stamina + END/day Lifeblood">8h Rest</button>
+                  <button class="button button-quiet vital-btn" type="button" data-rest-full="${escapeHtml(c.id)}" title="8h rest clears Fatigue and heals Stamina + END/day Lifeblood + PSI">8h Rest</button>
+                  ${derived.lifeblood <= 0 ? `<button class="button button-danger-quiet vital-btn" type="button" data-open-cheating-death="${escapeHtml(c.id)}">Cheating Death!</button>` : ""}
                 </div>
               </div>
             </div>
@@ -802,6 +811,12 @@
           ${encounterLogHtml}
         </article>
       </section>
+
+      <section class="roster-section phaseb-active-stack">
+        ${window.WayfarerPhaseBUI ? window.WayfarerPhaseBUI.renderActivePsionicsPanel(campaign, crew) : ""}
+        ${window.WayfarerPhaseBUI ? window.WayfarerPhaseBUI.renderVehicleCombatPanel(campaign, crew, encounter) : ""}
+        ${window.WayfarerPhaseBUI ? window.WayfarerPhaseBUI.renderEnvironmentalHazardsPanel(campaign, crew, encounter) : ""}
+      </section>
     `;
   }
 
@@ -983,6 +998,9 @@
   });
 
   activeViewEl?.addEventListener("click", (event) => {
+    if (window.WayfarerPhaseBUI?.handleActiveViewClick(event, { renderActiveView, toggleRollDrawer })) {
+      return;
+    }
     const goView = event.target.closest("[data-go-view]");
     if (goView) {
       window.WayfarerApp?.showView(goView.dataset.goView);
@@ -1056,9 +1074,14 @@
       const d = Store.getCharacterDerivedHealth(c, getItemById);
       const healAmount = Math.max(1, d.effective.end);
       const nextLb = Math.min(d.maxLifeblood, d.lifeblood + healAmount);
-      window.WayfarerCharacters.updateCharacter(c.id, {
+      const patch = {
         playState: { ...(c.playState || {}), staminaCurrent: d.maxStamina, lifebloodCurrent: nextLb, fatigued: false }
-      });
+      };
+      if (c.psionics && !c.playState?.psionicInhibited) {
+        const psiMax = Number(c.psionics.psi || 0);
+        if (psiMax > 0) patch.psionics = { ...c.psionics, psiCurrent: psiMax };
+      }
+      window.WayfarerCharacters.updateCharacter(c.id, patch);
       return;
     }
 
@@ -1574,6 +1597,9 @@
   });
 
   activeViewEl?.addEventListener("change", (event) => {
+    if (window.WayfarerPhaseBUI?.handleActiveViewChange(event, { renderActiveView, toggleRollDrawer })) {
+      return;
+    }
     const campaign = Store.getActiveCampaign();
     if (event.target.id === "active-desk-ship-select") {
       Store.updateCampaign(campaign.id, { activeShipId: event.target.value });
@@ -1655,7 +1681,14 @@
     }
   });
 
+  activeViewEl?.addEventListener("input", (event) => {
+    window.WayfarerPhaseBUI?.handleActiveViewInput(event, { renderActiveView, toggleRollDrawer });
+  });
+
   activeViewEl?.addEventListener("submit", (event) => {
+    if (window.WayfarerPhaseBUI?.handleActiveViewSubmit(event, { renderActiveView, toggleRollDrawer })) {
+      return;
+    }
     event.preventDefault();
     if (event.target.id === "add-beat-form") {
       const input = activeViewEl.querySelector("#new-beat-title");
@@ -1817,6 +1850,8 @@
         <span>Sessions: <strong>${sessions.length}</strong></span>
       </section>
 
+      ${window.WayfarerWorldsUI ? window.WayfarerWorldsUI.renderActiveWorldBriefing(campaign) : ""}
+
       <section class="roster-section">
         <div class="section-heading">
           <div><p class="eyebrow">CAMPAIGN TIMELINE</p><h2>Upcoming schedule</h2></div>
@@ -1872,10 +1907,23 @@
     `;
   }
 
+  campaignViewEl?.addEventListener("change", (event) => {
+    const campaign = Store.getActiveCampaign();
+    if (event.target.id === "campaign-active-world-select") {
+      Store.setActiveWorld(campaign.id, event.target.value);
+      renderAllCampaignViews();
+    }
+  });
+
   campaignViewEl?.addEventListener("click", (event) => {
     const campaign = Store.getActiveCampaign();
     if (event.target.id === "open-gm-calendar-btn") {
       activeGmTab = "calendar";
+      window.WayfarerApp?.showView("gm");
+      return;
+    }
+    if (event.target.id === "open-gm-worlds-btn") {
+      activeGmTab = "worlds";
       window.WayfarerApp?.showView("gm");
       return;
     }
@@ -2101,15 +2149,21 @@
           </div>`).join("")
         : `<p class="jump-ops-hint">Cargo hold empty (${remainingCargo.toFixed(1)}t free).</p>`;
 
+      const activeWorld = Store.getActiveWorld();
+      const defaultPort = ["A", "B", "C", "D", "E"].includes(activeWorld?.starport) ? activeWorld.starport : "C";
+      const specTradeHtml = window.WayfarerWorldsUI
+        ? window.WayfarerWorldsUI.renderSpeculativeTradeWorkbench(ship, calc, crew)
+        : "";
+
       tabBodyHtml = `<div class="ops-subpanel">
         <div class="ops-starport-bar">
-          <label class="field"><span>Starport Class</span>
+          <label class="field"><span>Starport Class${activeWorld ? ` (Active: ${escapeHtml(activeWorld.name)})` : ""}</span>
             <select id="ops-starport-class">
-              <option value="A">Class A (Excellent)</option>
-              <option value="B">Class B (Good)</option>
-              <option value="C" selected>Class C (Routine)</option>
-              <option value="D">Class D (Poor)</option>
-              <option value="E">Class E (Frontier)</option>
+              <option value="A" ${defaultPort === "A" ? "selected" : ""}>Class A (Excellent)</option>
+              <option value="B" ${defaultPort === "B" ? "selected" : ""}>Class B (Good)</option>
+              <option value="C" ${defaultPort === "C" ? "selected" : ""}>Class C (Routine)</option>
+              <option value="D" ${defaultPort === "D" ? "selected" : ""}>Class D (Poor)</option>
+              <option value="E" ${defaultPort === "E" ? "selected" : ""}>Class E (Frontier)</option>
             </select>
           </label>
           <label class="field"><span>Trip Parsecs</span><input id="ops-trade-parsecs" type="number" min="1" max="6" value="${Math.max(1, ship.design.jump || 1)}"></label>
@@ -2146,6 +2200,7 @@
             </div>
           </div>
         </div>
+        ${specTradeHtml}
       </div>`;
     } else {
       const parsecsVal = shipSettlementOpts.parsecs ?? Math.max(1, Number(ship.design.jump || 1));
@@ -2226,7 +2281,7 @@
               <input id="ops-fuel-tons" type="number" min="1" max="2000" value="20" title="Fuel tons">
               <button class="button button-quiet" type="button" data-refuel="refined">Buy Refined (Cr 500/t)</button>
               <button class="button button-quiet" type="button" data-refuel="unrefined">Buy Unrefined (Cr 100/t)</button>
-              <button class="button button-quiet" type="button" data-refuel="skim" ${ship.design.configuration === "distributed" ? "disabled title=\"Distributed hulls cannot skim gas giants\"" : ""}>Gas Giant Skim (Free)</button>
+              <button class="button button-quiet" type="button" data-refuel="skim" ${ship.design.configuration === "distributed" ? "disabled title=\"Distributed hulls cannot skim gas giants\"" : (Store.getActiveWorld() && !Store.getActiveWorld().gasGiant ? `title="No gas giant charted in ${escapeHtml(Store.getActiveWorld().name)}"` : "")}>Gas Giant Skim${Store.getActiveWorld() && !Store.getActiveWorld().gasGiant ? " (None charted)" : " (Free)"}</button>
             </div>
           </div>
           <div>
@@ -2311,7 +2366,9 @@
       const nextPax = { ...(ship.passengerManifest || { high: 0, middle: 0, steerage: 0, low: 0 }), [paxInput.dataset.paxTier]: Math.max(0, Number(paxInput.value) || 0) };
       window.ShipManager.updateShip(ship.id, { passengerManifest: nextPax });
       renderShipOpsConsole();
+      return;
     }
+    window.WayfarerWorldsUI?.handleTradeChange(event, ship, renderShipOpsConsole);
   });
 
   shipOpsConsoleEl?.addEventListener("click", (event) => {
@@ -2325,6 +2382,10 @@
     const ship = ships.find((s) => s.id === activeShipOpsId) || ships[0];
     if (!ship) return;
     const calc = window.ShipManager.calculateDesign(ship.design);
+    const crew = getCampaignCrew();
+    if (window.WayfarerWorldsUI?.handleTradeClick(event, ship, calc, crew, recordShipLedger, renderShipOpsConsole)) {
+      return;
+    }
 
     if (event.target.id === "ops-sync-jump") {
       window.syncShipCrewToJump?.(ship.id);
@@ -2798,6 +2859,18 @@
           </div>
         </div>
       </div>`;
+    } else if (activeGmTab === "worlds") {
+      bodyHtml = window.WayfarerWorldsUI
+        ? window.WayfarerWorldsUI.renderWorldsWorkbench(campaign)
+        : `<p class="jump-ops-hint">World rules module not loaded.</p>`;
+    } else if (activeGmTab === "encounters") {
+      bodyHtml = window.WayfarerPhaseCUI
+        ? window.WayfarerPhaseCUI.renderEncountersTab(campaign)
+        : `<p class="jump-ops-hint">Phase C encounters module not loaded.</p>`;
+    } else if (activeGmTab === "prep") {
+      bodyHtml = window.WayfarerPhaseCUI
+        ? window.WayfarerPhaseCUI.renderPrepTab(campaign)
+        : `<p class="jump-ops-hint">Phase C GM prep module not loaded.</p>`;
     } else {
       const combat = Store.getSpaceCombat(campaign.id);
       const ships = getCampaignShips();
@@ -3268,6 +3341,9 @@
         </div>
         <div class="theme-filter-tabs" role="group" aria-label="GM tool sections">
           <button class="theme-filter-tab ${activeGmTab === "calendar" ? "active" : ""}" type="button" data-gm-tab="calendar">Campaign Calendar</button>
+          <button class="theme-filter-tab ${activeGmTab === "worlds" ? "active" : ""}" type="button" data-gm-tab="worlds">Worlds &amp; Subsector</button>
+          <button class="theme-filter-tab ${activeGmTab === "encounters" ? "active" : ""}" type="button" data-gm-tab="encounters">Encounters &amp; Bestiary</button>
+          <button class="theme-filter-tab ${activeGmTab === "prep" ? "active" : ""}" type="button" data-gm-tab="prep">GM Prep &amp; Seeds</button>
           <button class="theme-filter-tab ${activeGmTab === "robots" ? "active" : ""}" type="button" data-gm-tab="robots">Robot &amp; Drone Builder</button>
           <button class="theme-filter-tab ${activeGmTab === "combat" ? "active" : ""}" type="button" data-gm-tab="combat">Space Combat Runner</button>
         </div>
@@ -3277,6 +3353,8 @@
   }
 
   gmViewEl?.addEventListener("change", (event) => {
+    const campaign = Store.getActiveCampaign();
+    if (window.WayfarerPhaseCUI?.handleChange(event, activeGmTab, campaign, renderAllCampaignViews)) return;
     if (event.target.id === "bot-chassis") { robotDraft.chassisId = event.target.value; renderGmView(); }
     else if (event.target.id === "bot-cpu") { robotDraft.cpuId = event.target.value; renderGmView(); }
     else if (event.target.id === "bot-type") { robotDraft.typeId = event.target.value; renderGmView(); }
@@ -3310,6 +3388,7 @@
   });
 
   gmViewEl?.addEventListener("input", (event) => {
+    if (window.WayfarerPhaseCUI?.handleInput(event, activeGmTab, renderAllCampaignViews)) return;
     if (event.target.id === "bot-name") robotDraft.name = event.target.value;
     else if (event.target.id === "combat-spend-cap") combatCapSpend = Math.max(0, Number(event.target.value || 0));
     else if (event.target.id === "combat-spend-vec") combatVecSpend = Math.max(0, Number(event.target.value || 0));
@@ -3395,6 +3474,12 @@
     if (tabBtn) { activeGmTab = tabBtn.dataset.gmTab; renderGmView(); return; }
 
     const campaign = Store.getActiveCampaign();
+    if (activeGmTab === "worlds" && window.WayfarerWorldsUI?.handleWorldsClick(event, campaign, renderAllCampaignViews)) {
+      return;
+    }
+    if (window.WayfarerPhaseCUI?.handleClick(event, activeGmTab, campaign, renderAllCampaignViews)) {
+      return;
+    }
     const advanceBtn = event.target.closest("[data-cal-advance]");
     if (advanceBtn) {
       Store.advanceCampaignCalendar(campaign.id, Number(advanceBtn.dataset.calAdvance || 1));
@@ -4286,6 +4371,9 @@
   gmViewEl?.addEventListener("submit", (event) => {
     event.preventDefault();
     const campaign = Store.getActiveCampaign();
+    if (activeGmTab === "worlds" && window.WayfarerWorldsUI?.handleWorldsSubmit(event, campaign, renderAllCampaignViews)) {
+      return;
+    }
     if (event.target.id === "calendar-event-form") {
       const title = document.querySelector("#cal-ev-title")?.value.trim();
       if (!title) return;
@@ -4336,6 +4424,8 @@
   }
 
   window.addEventListener("wayfarer:campaigns-changed", renderAllCampaignViews);
+  window.addEventListener("wayfarer:worlds-changed", renderAllCampaignViews);
+  window.addEventListener("wayfarer:xenofauna-changed", renderAllCampaignViews);
   window.addEventListener("wayfarer:view-mode-changed", renderAllCampaignViews);
   window.addEventListener("wayfarer:characters-changed", renderAllCampaignViews);
   window.addEventListener("wayfarer:ships-changed", () => {
