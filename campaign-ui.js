@@ -25,6 +25,16 @@
     notes: ""
   };
   let starportAvailability = null;
+  const shipSettlementOpts = {
+    parsecs: null,
+    settleFreight: true,
+    settlePassengers: true,
+    clearPassengers: true,
+    settleLiving: true,
+    payPcSalaries: true,
+    advanceCalendar: true,
+    logToJournal: true
+  };
   let combatTargetShipId = "";
   let combatCapSpend = 0;
   let combatVecSpend = 0;
@@ -276,6 +286,132 @@
   // ---------------------------------------------------------------------------
   const activeViewEl = document.querySelector("#active-view");
 
+  function resolveUnitRuntime(unit, crewList, robotList, campaign) {
+    const isChar = unit.sourceType === "character" || (!unit.sourceType && unit.sourceId && crewList.some((c) => c.id === unit.sourceId));
+    const isBot = unit.sourceType === "robot" || (!unit.sourceType && unit.sourceId && robotList.some((r) => r.id === unit.sourceId));
+    const char = isChar ? crewList.find((c) => c.id === unit.sourceId) : null;
+    if (char) {
+      const loadout = Store.getCharacterCombatLoadout(char, getItemById);
+      const d = loadout.derived;
+      const validWeaponIds = new Set(loadout.weapons.map((w) => w.id));
+      const selectedWeaponId = unit.selectedWeaponId && validWeaponIds.has(unit.selectedWeaponId)
+        ? unit.selectedWeaponId
+        : (loadout.weapons[0]?.id || "");
+      const hasEnergyShield = d.hasEnergyShield;
+      return {
+        ...unit,
+        sourceType: "character",
+        sourceId: char.id,
+        name: char.name,
+        kind: char.career || "Crew",
+        stamina: d.stamina,
+        maxStamina: d.maxStamina,
+        hp: d.lifeblood,
+        maxHp: d.maxLifeblood,
+        armor: d.totalArmor,
+        wornArmorName: d.wornArmorName,
+        hasEnergyShield,
+        energyShieldReady: hasEnergyShield ? (unit.hasEnergyShield ? unit.energyShieldReady !== false : true) : false,
+        hasMeleeShield: d.hasMeleeShield,
+        wearingPoweredArmor: d.wearingPoweredArmor,
+        hasHoloCamo: false,
+        hitModAgainst: d.hasMeleeShield ? -1 : 0,
+        weapons: loadout.weapons,
+        selectedWeaponId,
+        loadout,
+        initiativeBonus: loadout.initiativeBonus,
+        initiativeAdvantage: loadout.initiativeAdvantage,
+        hiddenFromPlayers: Boolean(char.hiddenFromPlayers)
+      };
+    }
+    const bot = isBot ? robotList.find((r) => r.id === unit.sourceId) : null;
+    if (bot) {
+      const loadout = Store.getRobotCombatLoadout(bot);
+      const validWeaponIds = new Set(loadout.weapons.map((w) => w.id));
+      const selectedWeaponId = unit.selectedWeaponId && validWeaponIds.has(unit.selectedWeaponId)
+        ? unit.selectedWeaponId
+        : (loadout.weapons[0]?.id || "");
+      return {
+        ...unit,
+        sourceType: "robot",
+        sourceId: bot.id,
+        name: bot.name,
+        kind: loadout.calc.type.label,
+        stamina: loadout.stamina,
+        maxStamina: loadout.staminaMax,
+        hp: loadout.lifeblood,
+        maxHp: loadout.lifebloodMax,
+        armor: loadout.armor,
+        hasEnergyShield: false,
+        energyShieldReady: false,
+        hasMeleeShield: false,
+        wearingPoweredArmor: false,
+        hasHoloCamo: loadout.hasHoloCamo,
+        hasSelfRepair: loadout.hasSelfRepair,
+        hitModAgainst: loadout.hitModAgainst,
+        weapons: loadout.weapons,
+        selectedWeaponId,
+        loadout,
+        initiativeBonus: loadout.initiativeBonus,
+        initiativeAdvantage: false,
+        hiddenFromPlayers: Boolean(bot.hiddenFromPlayers)
+      };
+    }
+    const threatDamage = unit.weaponDamage || "2D";
+    const threatDm = Number(unit.weaponAttackDm || 0);
+    const threatWeapon = {
+      id: "custom-threat-weapon",
+      name: unit.weaponName || "Weapon",
+      group: "Projectile Weapons",
+      equipped: true,
+      skill: "Combat",
+      attackDm: threatDm,
+      damage: threatDamage,
+      range: "10/50",
+      maxAmmo: null,
+      aspectsText: "",
+      aspects: Store.parseWeaponAspects(""),
+      isMelee: /melee|claw|blade|bite/i.test(unit.weaponName || "")
+    };
+    return {
+      ...unit,
+      sourceType: "custom",
+      weapons: [threatWeapon],
+      selectedWeaponId: threatWeapon.id,
+      initiativeBonus: threatDm,
+      initiativeAdvantage: false
+    };
+  }
+
+  function pushEncounterLog(enc, message) {
+    enc.combatLog = [`R${enc.round || 1}: ${message}`, ...(enc.combatLog || [])].slice(0, 40);
+  }
+
+  function syncUnitVitalsBack(campaignId, enc, unitId, nextStamina, nextHp) {
+    const crew = getCampaignCrew();
+    const bots = Store.getRobots(campaignId, true);
+    const raw = enc.combatants.find((u) => u.id === unitId);
+    if (!raw) return;
+    const resolved = resolveUnitRuntime(raw, crew, bots);
+    const boundedSta = Math.min(resolved.maxStamina, Math.max(0, Math.round(nextStamina)));
+    const boundedHp = Math.min(resolved.maxHp, Math.max(0, Math.round(nextHp)));
+    enc.combatants = enc.combatants.map((u) => u.id === unitId ? { ...u, stamina: boundedSta, hp: boundedHp } : u);
+    Store.saveEncounter(campaignId, enc);
+    if (resolved.sourceType === "character" && resolved.sourceId) {
+      const char = crew.find((c) => c.id === resolved.sourceId);
+      if (char) {
+        window.WayfarerCharacters?.updateCharacter(char.id, {
+          playState: { ...(char.playState || {}), staminaCurrent: boundedSta, lifebloodCurrent: boundedHp }
+        });
+      }
+    } else if (resolved.sourceType === "robot" && resolved.sourceId) {
+      const bot = bots.find((r) => r.id === resolved.sourceId);
+      if (bot) {
+        Store.saveRobot({ ...bot, staminaCurrent: boundedSta, lifebloodCurrent: boundedHp });
+      }
+    }
+  }
+
   function renderActiveView() {
     if (!activeViewEl) return;
     const campaign = Store.getActiveCampaign();
@@ -284,11 +420,14 @@
     const activeShip = ships.find((s) => s.id === campaign.activeShipId) || ships[0] || null;
     const beats = Store.getBeats(campaign.id);
     const encounter = Store.getEncounter(campaign.id);
+    const allBots = Store.getRobots(campaign.id, true);
     const robots = Store.getRobots(campaign.id);
+    const encSourceIds = new Set(encounter.combatants.map((u) => u.sourceId).filter(Boolean));
 
     const crewCardsHtml = crew.length
       ? crew.map((c) => {
-          const derived = Store.getCharacterDerivedHealth(c, getItemById);
+          const loadout = Store.getCharacterCombatLoadout(c, getItemById);
+          const derived = loadout.derived;
           const xpTotal = Number(c.xp?.total || 0);
           const xpSpent = Number(c.xp?.spent || 0);
           const xpAvail = Math.max(0, xpTotal - xpSpent);
@@ -353,7 +492,7 @@
             </div>
 
             <div class="active-crew-telemetry">
-              <span>AR <strong>${derived.totalArmor}</strong></span>
+              <span>AR <strong>${derived.totalArmor}</strong>${derived.wornArmorName ? ` (${escapeHtml(derived.wornArmorName)}${derived.effects.cyberArmor ? ` +${derived.effects.cyberArmor} cyber` : ""})` : (derived.effects.cyberArmor ? ` (Cyber +${derived.effects.cyberArmor})` : "")}</span>
               <span>STR ${derived.effective.str} · DEX ${derived.effective.dex} · END ${derived.effective.end}</span>
               ${psiStr}
               ${connStr}
@@ -361,6 +500,48 @@
             </div>
 
             ${derived.statusTags.length ? `<p class="active-status-warning">${derived.statusTags.map(escapeHtml).join(" · ")}</p>` : ""}
+
+            ${(() => {
+              const inv = c.inventory || [];
+              const armorEntries = inv.map((entry, idx) => ({ entry, idx, item: getItemById(entry.itemId) }))
+                .filter(({ entry, item }) => (item?.category || entry.category) === "Armor");
+              const suitEntries = armorEntries.filter(({ entry, item }) => !/energy shield/i.test(item?.name || entry.name || ""));
+              const energyShieldEntry = armorEntries.find(({ entry, item }) => /energy shield/i.test(item?.name || entry.name || ""));
+              const currentSuitIdx = suitEntries.find(({ entry }) => entry.worn)?.idx ?? "";
+              const weaponEntries = inv.map((entry, idx) => ({ entry, idx, item: getItemById(entry.itemId) }))
+                .filter(({ entry, item }) => (item?.category || entry.category) === "Weapons" && !(item?.group === "Small Arm Accessories" && !item?.damage));
+              const inEncounter = encSourceIds.has(c.id);
+              return `<div class="active-loadout-box">
+                <div class="active-loadout-row">
+                  <span class="active-loadout-label">Loadout &amp; Sync</span>
+                  <button class="text-button" type="button" data-enc-add-one="${escapeHtml(c.id)}" ${inEncounter ? "disabled" : ""}>${inEncounter ? "Synced in combat" : "+ Add to combat"}</button>
+                </div>
+                ${(suitEntries.length || energyShieldEntry) ? `<div class="active-loadout-controls">
+                  ${suitEntries.length ? `<label class="active-loadout-select">
+                    <span>Armor</span>
+                    <select data-crew-equip-armor="${escapeHtml(c.id)}">
+                      <option value="">Unarmored${derived.effects.cyberArmor ? ` (Cyber AR ${derived.effects.cyberArmor})` : ""}</option>
+                      ${suitEntries.map(({ entry, idx, item }) => {
+                        const nm = item?.name || entry.name;
+                        const pr = item?.protection || entry.protection || "0";
+                        return `<option value="${idx}" ${idx === currentSuitIdx ? "selected" : ""}>${escapeHtml(nm)} (AR ${escapeHtml(String(pr))})</option>`;
+                      }).join("")}
+                    </select>
+                  </label>` : ""}
+                  ${energyShieldEntry ? `<label class="active-fatigue-toggle">
+                    <input type="checkbox" data-crew-toggle-shield="${escapeHtml(c.id)}" data-inv-idx="${energyShieldEntry.idx}" ${energyShieldEntry.entry.worn ? "checked" : ""}>
+                    <span>Energy shield</span>
+                  </label>` : ""}
+                </div>` : ""}
+                ${weaponEntries.length ? `<div class="active-weapon-chips">
+                  ${weaponEntries.map(({ entry, idx, item }) => {
+                    const nm = item?.name || entry.name;
+                    const dmg = item?.damage ? ` ${item.damage}` : "";
+                    return `<button class="weapon-chip ${entry.worn ? "is-equipped" : ""}" type="button" data-crew-toggle-weapon="${escapeHtml(c.id)}" data-inv-idx="${idx}" title="Click to toggle Equipped status">${entry.worn ? "⚔ " : ""}${escapeHtml(nm)}${escapeHtml(dmg)}</button>`;
+                  }).join("")}
+                </div>` : `<span class="jump-ops-hint">No inventory weapons — add gear in character sheet (Unarmed ready).</span>`}
+              </div>`;
+            })()}
 
             <div class="active-finances-row">
               <div class="active-credits-box">
@@ -429,7 +610,10 @@
           <span>Hold <strong>${cargoUsed.toFixed(1)} / ${Math.max(0, calc.cargoTonnage).toFixed(1)}t</strong></span>
           <span>Crew <strong>${(activeShip.crewAssignments || []).length}</strong></span>
         </div>
-        <button class="button button-quiet" type="button" data-open-ship-console="${escapeHtml(activeShip.id)}">Ship Ops Console</button>
+        <div class="active-header-actions">
+          <button class="button button-quiet" type="button" data-open-ship-console="${escapeHtml(activeShip.id)}" data-open-ship-tab="upkeep">Settle Month (+30d)</button>
+          <button class="button button-quiet" type="button" data-open-ship-console="${escapeHtml(activeShip.id)}" data-open-ship-tab="crew">Ship Ops Console</button>
+        </div>
       </div>`;
     }
 
@@ -448,30 +632,112 @@
         </div>`).join("")
       : `<p class="jump-ops-hint">No mission beats queued. Add objectives, scenes, or patrol leads below.</p>`;
 
-    const visibleCombatants = encounter.combatants.filter((u) => !isPlayer || !u.hiddenFromPlayers);
-    const encounterHtml = visibleCombatants.length
-      ? visibleCombatants.map((unit) => `<div class="encounter-row ${!isPlayer && unit.hiddenFromPlayers ? "is-gm-hidden-card" : ""}">
-          <label class="encounter-acted">
-            <input type="checkbox" data-enc-acted="${escapeHtml(unit.id)}" ${unit.acted ? "checked" : ""}>
-            <strong>${escapeHtml(unit.name)}</strong>
-            <small>${escapeHtml(unit.kind || "Combatant")}${!isPlayer && unit.hiddenFromPlayers ? " · GM ONLY" : ""}</small>
-          </label>
-          <div class="encounter-hp">
-            <button class="text-button" type="button" data-enc-dmg="${escapeHtml(unit.id)}" data-delta="-1">-1</button>
-            <span>${unit.hp} / ${unit.maxHp}</span>
-            <button class="text-button" type="button" data-enc-dmg="${escapeHtml(unit.id)}" data-delta="1">+1</button>
-          </div>
-          ${!isPlayer ? `<button class="text-button" type="button" data-toggle-enc-hidden="${escapeHtml(unit.id)}">${unit.hiddenFromPlayers ? "Show" : "Hide"}</button>` : ""}
-          <button class="text-button" type="button" data-enc-remove="${escapeHtml(unit.id)}" aria-label="Remove combatant">×</button>
-        </div>`).join("")
-      : `<p class="jump-ops-hint">No active personal encounter. Add crew, bots, or hostile threats.</p>`;
+    const resolvedCombatants = encounter.combatants
+      .map((u) => resolveUnitRuntime(u, crew, allBots, campaign))
+      .filter((u) => !isPlayer || !u.hiddenFromPlayers);
+
+    const encounterHtml = resolvedCombatants.length
+      ? resolvedCombatants.map((unit) => {
+          const activeWeapon = unit.weapons.find((w) => w.id === unit.selectedWeaponId) || unit.weapons[0];
+          const maxAmmo = activeWeapon?.maxAmmo ?? null;
+          const ammoRemaining = maxAmmo !== null
+            ? (Number.isFinite(Number(unit.ammoByWeapon?.[activeWeapon.id])) ? Number(unit.ammoByWeapon[activeWeapon.id]) : maxAmmo)
+            : null;
+          const modes = activeWeapon?.isMelee
+            ? [{ id: "eff", label: "Melee (8+)" }]
+            : [
+                { id: "eff", label: "Effective (8+)" },
+                { id: "aim_eff", label: `Aimed (8+, DM+${unit.loadout?.hasLaserSight ? 2 : 1})` },
+                ...(unit.loadout?.hasScope ? [{ id: "aim_max", label: `Aimed Max (8+, Scope · DM+${unit.loadout?.hasLaserSight ? 2 : 1})` }] : []),
+                { id: "max", label: "Max Range (10+)" },
+                ...(activeWeapon?.aspects?.doubleTap ? [{ id: "double_tap", label: "Double Tap (+1D, DM-2)" }] : []),
+                ...(activeWeapon?.aspects?.auto ? [{ id: "auto_burst", label: `Burst (+${activeWeapon.aspects.auto} DM, ${activeWeapon.aspects.auto} rds)` }] : [])
+              ];
+          const selectedMode = modes.some((m) => m.id === unit.selectedMode) ? unit.selectedMode : modes[0].id;
+          const targetCandidates = resolvedCombatants.filter((other) => other.id !== unit.id);
+          const selectedTargetId = unit.selectedTargetId && targetCandidates.some((t) => t.id === unit.selectedTargetId)
+            ? unit.selectedTargetId
+            : "";
+          const downState = unit.hp <= 0 ? "INCAPACITATED" : (unit.stamina <= 0 ? "WINDED" : "");
+          return `<div class="encounter-unit-card ${!isPlayer && unit.hiddenFromPlayers ? "is-gm-hidden-card" : ""} ${unit.hp <= 0 ? "is-down" : ""}">
+            <div class="encounter-unit-top">
+              <div class="encounter-unit-identity">
+                <span class="encounter-init-badge" title="Initiative">${unit.initiative !== null && unit.initiative !== undefined ? `Init ${unit.initiative}` : "Init —"}</span>
+                <label class="encounter-acted">
+                  <input type="checkbox" data-enc-acted="${escapeHtml(unit.id)}" ${unit.acted ? "checked" : ""}>
+                  <strong>${escapeHtml(unit.name)}</strong>
+                  <small>${escapeHtml(unit.kind || "Combatant")}${unit.sourceType === "character" ? " · Synced" : ""}${!isPlayer && unit.hiddenFromPlayers ? " · GM ONLY" : ""}</small>
+                </label>
+              </div>
+              <div class="encounter-unit-actions">
+                ${!isPlayer ? `<button class="text-button" type="button" data-toggle-enc-hidden="${escapeHtml(unit.id)}">${unit.hiddenFromPlayers ? "Show" : "Hide"}</button>` : ""}
+                <button class="text-button" type="button" data-enc-remove="${escapeHtml(unit.id)}" aria-label="Remove combatant">×</button>
+              </div>
+            </div>
+
+            <div class="encounter-badges">
+              <span class="enc-badge">AR ${unit.armor}</span>
+              ${unit.hasEnergyShield ? `<button class="enc-badge enc-badge-btn ${unit.energyShieldReady ? "is-ready" : "is-depleted"}" type="button" data-enc-toggle-shield="${escapeHtml(unit.id)}" title="Click to toggle Energy Shield ready/depleted">${unit.energyShieldReady ? "⚡ Shield Ready" : "⚡ Shield Depleted (4-6)"}</button>` : ""}
+              ${unit.hasMeleeShield ? `<span class="enc-badge">Melee Shield (-1 hit)</span>` : ""}
+              ${unit.wearingPoweredArmor ? `<span class="enc-badge">Powered (+4 melee)</span>` : ""}
+              ${unit.hasHoloCamo ? `<span class="enc-badge">Holo-Camo (-2 hit)</span>` : ""}
+              ${unit.conditions?.stunned ? `<button class="enc-badge enc-badge-btn is-warn" type="button" data-enc-clear-cond="${escapeHtml(unit.id)}" data-cond="stunned" title="Click to clear Stunned">Stunned ×</button>` : ""}
+              ${unit.conditions?.burning ? `<button class="enc-badge enc-badge-btn is-warn" type="button" data-enc-clear-cond="${escapeHtml(unit.id)}" data-cond="burning" title="Click to extinguish Fire">Burning ×</button>` : ""}
+              ${downState ? `<span class="enc-badge is-danger">${downState}</span>` : ""}
+            </div>
+
+            <div class="encounter-vitals-pair">
+              <div class="encounter-hp">
+                <small>STA</small>
+                <button class="text-button" type="button" data-enc-sta="${escapeHtml(unit.id)}" data-delta="-1">-1</button>
+                <span>${unit.stamina}/${unit.maxStamina}</span>
+                <button class="text-button" type="button" data-enc-sta="${escapeHtml(unit.id)}" data-delta="1">+1</button>
+              </div>
+              <div class="encounter-hp">
+                <small>LB</small>
+                <button class="text-button" type="button" data-enc-dmg="${escapeHtml(unit.id)}" data-delta="-1">-1</button>
+                <span>${unit.hp}/${unit.maxHp}</span>
+                <button class="text-button" type="button" data-enc-dmg="${escapeHtml(unit.id)}" data-delta="1">+1</button>
+              </div>
+            </div>
+
+            <div class="encounter-unit-controls">
+              <select class="encounter-select" data-enc-weapon="${escapeHtml(unit.id)}" aria-label="Weapon for ${escapeHtml(unit.name)}">
+                ${unit.weapons.map((w) => {
+                  const tag = unit.sourceType === "character" && w.equipped ? "★ " : "";
+                  const dmTxt = w.attackDm >= 0 ? `+${w.attackDm}` : `${w.attackDm}`;
+                  return `<option value="${escapeHtml(w.id)}" ${w.id === activeWeapon?.id ? "selected" : ""}>${tag}${escapeHtml(w.name)} (${escapeHtml(w.damage)} · DM${dmTxt})</option>`;
+                }).join("")}
+              </select>
+              <select class="encounter-select" data-enc-mode="${escapeHtml(unit.id)}" aria-label="Range or fire mode">
+                ${modes.map((m) => `<option value="${escapeHtml(m.id)}" ${m.id === selectedMode ? "selected" : ""}>${escapeHtml(m.label)}</option>`).join("")}
+              </select>
+              <select class="encounter-select" data-enc-target="${escapeHtml(unit.id)}" aria-label="Target">
+                <option value="">Open roll (no target)</option>
+                ${targetCandidates.map((t) => `<option value="${escapeHtml(t.id)}" ${t.id === selectedTargetId ? "selected" : ""}>→ ${escapeHtml(t.name)} (AR ${t.armor}${t.energyShieldReady ? " ⚡" : ""})</option>`).join("")}
+              </select>
+              <div class="encounter-attack-btns">
+                ${maxAmmo !== null ? `<span class="enc-ammo-pill" title="Magazine remaining">${ammoRemaining}/${maxAmmo}</span>` : ""}
+                ${maxAmmo !== null && ammoRemaining < maxAmmo ? `<button class="button button-quiet vital-btn" type="button" data-enc-reload="${escapeHtml(unit.id)}">Reload</button>` : ""}
+                <button class="button button-primary vital-btn" type="button" data-enc-attack="${escapeHtml(unit.id)}" ${unit.hp <= 0 ? "disabled" : ""}>Attack</button>
+              </div>
+            </div>
+          </div>`;
+        }).join("")
+      : `<p class="jump-ops-hint">No active personal encounter. Add synced crew, saved bots, or custom threats.</p>`;
+
+    const encounterLogHtml = (encounter.combatLog || []).length
+      ? `<div class="encounter-log">
+          ${encounter.combatLog.slice(0, 8).map((line) => `<div class="encounter-log-line">${escapeHtml(line)}</div>`).join("")}
+        </div>`
+      : "";
 
     activeViewEl.innerHTML = `
       <section class="page-heading" aria-labelledby="active-title">
         <div>
           <p class="eyebrow">${escapeHtml(campaign.currentSystem || "FRONTIER")} · ${escapeHtml(campaign.inGameDate || "1105-001")}${isPlayer ? " · PLAYER VIEW" : ""}</p>
           <h1 id="active-title">Active desk<span class="heading-period">.</span></h1>
-          <p class="page-description">Live Stamina, Lifeblood, cybernetic status, cost of living, and encounter tracking for ${escapeHtml(campaign.name)}.</p>
+          <p class="page-description">Live Stamina, Lifeblood, equipped loadout sync, cost of living, and personal combat tracking for ${escapeHtml(campaign.name)}.</p>
         </div>
         <div class="active-header-actions">
           <button class="button button-quiet" type="button" data-go-view="campaign">Campaign &amp; log</button>
@@ -483,7 +749,7 @@
 
       <section class="roster-section">
         <div class="section-heading">
-          <div><p class="eyebrow">ACTIVE CREW</p><h2>Party vitals &amp; play controls</h2></div>
+          <div><p class="eyebrow">ACTIVE CREW</p><h2>Party vitals, loadouts &amp; play controls</h2></div>
         </div>
         <div class="active-crew-grid">${crewCardsHtml}</div>
       </section>
@@ -511,20 +777,29 @@
 
         <article class="active-ops-panel">
           <div class="section-heading">
-            <div><p class="eyebrow">PERSONAL COMBAT</p><h2>Encounter round ${encounter.round || 1}</h2></div>
-            <button class="button button-quiet" type="button" id="enc-next-round">Next round</button>
+            <div><p class="eyebrow">PERSONAL COMBAT · INVENTORY SYNCED</p><h2>Encounter round ${encounter.round || 1}</h2></div>
+            <div class="encounter-toolbar-btns">
+              <button class="button button-quiet" type="button" id="enc-roll-initiative" ${resolvedCombatants.length ? "" : "disabled"}>Roll Initiative</button>
+              <button class="button button-quiet" type="button" id="enc-next-round">Next round</button>
+            </div>
           </div>
           <div class="encounter-list">${encounterHtml}</div>
           <div class="encounter-add-controls">
-            <button class="button button-quiet" type="button" id="enc-add-crew">Add campaign crew</button>
+            <button class="button button-quiet" type="button" id="enc-add-crew">Add / Sync campaign crew</button>
             ${robots.length ? `<button class="button button-quiet" type="button" id="enc-add-robots">Add saved bots (${robots.length})</button>` : ""}
           </div>
-          <form class="inline-add-form" id="add-threat-form">
-            <input id="new-threat-name" maxlength="60" placeholder="Hostile name (e.g. Pirate)" required>
-            <input id="new-threat-hp" type="number" min="1" max="500" value="14" title="Lifeblood">
+          <form class="inline-add-form encounter-threat-form" id="add-threat-form">
+            <input class="enc-threat-name" id="new-threat-name" maxlength="60" placeholder="Hostile (e.g. Raider)" required>
+            <label class="enc-mini-field"><span>STA</span><input id="new-threat-sta" type="number" min="0" max="500" value="7"></label>
+            <label class="enc-mini-field"><span>LB</span><input id="new-threat-hp" type="number" min="1" max="500" value="14"></label>
+            <label class="enc-mini-field"><span>AR</span><input id="new-threat-armor" type="number" min="0" max="30" value="2"></label>
+            <input class="enc-threat-weapon" id="new-threat-weapon" maxlength="40" value="Autopistol" placeholder="Weapon" aria-label="Weapon name">
+            <input class="enc-threat-dmg" id="new-threat-dmg" maxlength="16" value="2D" placeholder="2D" aria-label="Damage formula">
+            <label class="enc-mini-field"><span>Atk</span><input id="new-threat-dm" type="number" min="-6" max="12" value="1"></label>
             ${!isPlayer ? `<label class="inline-check"><input type="checkbox" id="new-threat-hidden"><span>Hide</span></label>` : ""}
             <button class="button button-quiet" type="submit">Add threat</button>
           </form>
+          ${encounterLogHtml}
         </article>
       </section>
     `;
@@ -720,6 +995,7 @@
     const openShipBtn = event.target.closest("[data-open-ship-console]");
     if (openShipBtn) {
       activeShipOpsId = openShipBtn.dataset.openShipConsole;
+      if (openShipBtn.dataset.openShipTab) activeShipOpsTab = openShipBtn.dataset.openShipTab;
       window.WayfarerApp?.showView("ships");
       renderShipOpsConsole();
       document.querySelector("#ship-ops-console")?.scrollIntoView({ behavior: "smooth" });
@@ -888,38 +1164,211 @@
     }
 
     const campaignId = Store.getActiveCampaign().id;
+
+    const crewWeaponToggle = event.target.closest("[data-crew-toggle-weapon]");
+    if (crewWeaponToggle) {
+      const charId = crewWeaponToggle.dataset.crewToggleWeapon;
+      const invIdx = Number(crewWeaponToggle.dataset.invIdx);
+      const char = window.WayfarerCharacters?.getById(charId);
+      if (char && Array.isArray(char.inventory) && char.inventory[invIdx]) {
+        const nextInv = char.inventory.map((entry, idx) => idx === invIdx ? { ...entry, worn: !entry.worn } : entry);
+        window.WayfarerCharacters.updateCharacter(charId, { inventory: nextInv });
+      }
+      return;
+    }
+
+    const addOneBtn = event.target.closest("[data-enc-add-one]");
+    if (addOneBtn) {
+      const char = window.WayfarerCharacters?.getById(addOneBtn.dataset.encAddOne);
+      if (!char) return;
+      const enc = Store.getEncounter(campaignId);
+      if (!enc.combatants.some((u) => u.sourceId === char.id)) {
+        const loadout = Store.getCharacterCombatLoadout(char, getItemById);
+        const d = loadout.derived;
+        enc.combatants.push({
+          id: crypto.randomUUID(),
+          sourceType: "character",
+          sourceId: char.id,
+          name: char.name,
+          kind: char.career || "Crew",
+          stamina: d.stamina,
+          maxStamina: d.maxStamina,
+          hp: d.lifeblood,
+          maxHp: d.maxLifeblood,
+          armor: d.totalArmor,
+          hasEnergyShield: d.hasEnergyShield,
+          energyShieldReady: d.hasEnergyShield,
+          hasMeleeShield: d.hasMeleeShield,
+          wearingPoweredArmor: d.wearingPoweredArmor,
+          selectedWeaponId: loadout.weapons[0]?.id || "",
+          acted: false,
+          hiddenFromPlayers: Boolean(char.hiddenFromPlayers)
+        });
+        pushEncounterLog(enc, `${char.name} joined combat (AR ${d.totalArmor}, STA ${d.stamina}/${d.maxStamina}, LB ${d.lifeblood}/${d.maxLifeblood}).`);
+        Store.saveEncounter(campaignId, enc);
+        renderActiveView();
+      }
+      return;
+    }
+
+    if (event.target.id === "enc-roll-initiative") {
+      const enc = Store.getEncounter(campaignId);
+      const crew = getCampaignCrew();
+      const bots = Store.getRobots(campaignId, true);
+      const summaryParts = [];
+      enc.combatants = enc.combatants.map((unit) => {
+        const r = resolveUnitRuntime(unit, crew, bots);
+        const mod = Number(r.initiativeBonus || 0);
+        let dice;
+        if (r.initiativeAdvantage) {
+          const three = rollD6(3).dice.sort((a, b) => b - a);
+          dice = three.slice(0, 2);
+        } else {
+          dice = rollD6(2).dice;
+        }
+        const total = dice[0] + dice[1] + mod;
+        summaryParts.push(`${r.name} ${total}`);
+        return { ...unit, initiative: total };
+      }).sort((a, b) => (b.initiative ?? -99) - (a.initiative ?? -99));
+      pushEncounterLog(enc, `Initiative rolled: ${summaryParts.join(" · ")}`);
+      Store.saveEncounter(campaignId, enc);
+      Store.publishRoll({
+        actorName: "Personal Combat",
+        source: "personal",
+        formula: "Initiative (2D + Tactics/INT)",
+        dice: [],
+        modifier: 0,
+        total: enc.combatants[0]?.initiative ?? 0,
+        outcome: "Order Set",
+        summary: `Initiative: ${summaryParts.join(" · ")}`
+      });
+      renderActiveView();
+      return;
+    }
+
     if (event.target.id === "enc-next-round") {
       const enc = Store.getEncounter(campaignId);
+      const crew = getCampaignCrew();
+      const bots = Store.getRobots(campaignId, true);
       enc.round = (enc.round || 1) + 1;
-      enc.combatants = enc.combatants.map((u) => ({ ...u, acted: false }));
+      const roundNotes = [];
+      enc.combatants = enc.combatants.map((u) => {
+        const r = resolveUnitRuntime(u, crew, bots);
+        let energyShieldReady = r.energyShieldReady;
+        if (r.hasEnergyShield && !energyShieldReady) {
+          const recharge = rollD6(1).total;
+          if (recharge >= 4) {
+            energyShieldReady = true;
+            roundNotes.push(`${r.name} Energy Shield recharged (${recharge})`);
+          } else {
+            roundNotes.push(`${r.name} shield still depleted (${recharge})`);
+          }
+        }
+        if (r.hasSelfRepair && r.hp > 0 && r.hp < r.maxHp) {
+          const heal = rollD6(1).total;
+          const nextHp = Math.min(r.maxHp, r.hp + heal);
+          roundNotes.push(`${r.name} Self-Repair +${nextHp - r.hp} LB`);
+          const bot = bots.find((b) => b.id === r.sourceId);
+          if (bot) Store.saveRobot({ ...bot, lifebloodCurrent: nextHp });
+        }
+        return { ...u, acted: false, energyShieldReady };
+      });
+      pushEncounterLog(enc, `Round ${enc.round} begun.${roundNotes.length ? ` ${roundNotes.join("; ")}.` : ""}`);
       Store.saveEncounter(campaignId, enc);
       renderActiveView();
       return;
     }
+
     if (event.target.id === "enc-add-crew") {
       const enc = Store.getEncounter(campaignId);
       const existingIds = new Set(enc.combatants.map((u) => u.sourceId));
+      let added = 0;
       getCampaignCrew().forEach((c) => {
         if (existingIds.has(c.id)) return;
-        const d = Store.getCharacterDerivedHealth(c, getItemById);
-        enc.combatants.push({ id: crypto.randomUUID(), sourceId: c.id, name: c.name, kind: c.career || "Crew", hp: d.lifeblood, maxHp: d.maxLifeblood, acted: false, hiddenFromPlayers: Boolean(c.hiddenFromPlayers) });
+        const loadout = Store.getCharacterCombatLoadout(c, getItemById);
+        const d = loadout.derived;
+        enc.combatants.push({
+          id: crypto.randomUUID(),
+          sourceType: "character",
+          sourceId: c.id,
+          name: c.name,
+          kind: c.career || "Crew",
+          stamina: d.stamina,
+          maxStamina: d.maxStamina,
+          hp: d.lifeblood,
+          maxHp: d.maxLifeblood,
+          armor: d.totalArmor,
+          hasEnergyShield: d.hasEnergyShield,
+          energyShieldReady: d.hasEnergyShield,
+          hasMeleeShield: d.hasMeleeShield,
+          wearingPoweredArmor: d.wearingPoweredArmor,
+          selectedWeaponId: loadout.weapons[0]?.id || "",
+          acted: false,
+          hiddenFromPlayers: Boolean(c.hiddenFromPlayers)
+        });
+        added += 1;
       });
+      if (added > 0) pushEncounterLog(enc, `Added & synced ${added} campaign crew member${added === 1 ? "" : "s"}.`);
       Store.saveEncounter(campaignId, enc);
       renderActiveView();
       return;
     }
+
     if (event.target.id === "enc-add-robots") {
       const enc = Store.getEncounter(campaignId);
       const existingIds = new Set(enc.combatants.map((u) => u.sourceId));
+      let added = 0;
       Store.getRobots(campaignId).forEach((r) => {
         if (existingIds.has(r.id)) return;
-        const calc = Store.calculateRobotDesign(r);
-        enc.combatants.push({ id: crypto.randomUUID(), sourceId: r.id, name: r.name, kind: calc.type.label, hp: r.lifebloodCurrent ?? calc.chassis.lifeblood, maxHp: calc.chassis.lifeblood, acted: false, hiddenFromPlayers: Boolean(r.hiddenFromPlayers) });
+        const loadout = Store.getRobotCombatLoadout(r);
+        enc.combatants.push({
+          id: crypto.randomUUID(),
+          sourceType: "robot",
+          sourceId: r.id,
+          name: r.name,
+          kind: loadout.calc.type.label,
+          stamina: loadout.stamina,
+          maxStamina: loadout.staminaMax,
+          hp: loadout.lifeblood,
+          maxHp: loadout.lifebloodMax,
+          armor: loadout.armor,
+          hasHoloCamo: loadout.hasHoloCamo,
+          hitModAgainst: loadout.hitModAgainst,
+          selectedWeaponId: loadout.weapons[0]?.id || "",
+          acted: false,
+          hiddenFromPlayers: Boolean(r.hiddenFromPlayers)
+        });
+        added += 1;
       });
+      if (added > 0) pushEncounterLog(enc, `Deployed ${added} saved robot${added === 1 ? "" : "s"}.`);
       Store.saveEncounter(campaignId, enc);
       renderActiveView();
       return;
     }
+
+    const toggleShieldBtn = event.target.closest("[data-enc-toggle-shield]");
+    if (toggleShieldBtn) {
+      const enc = Store.getEncounter(campaignId);
+      enc.combatants = enc.combatants.map((u) => u.id === toggleShieldBtn.dataset.encToggleShield
+        ? { ...u, energyShieldReady: !u.energyShieldReady }
+        : u);
+      Store.saveEncounter(campaignId, enc);
+      renderActiveView();
+      return;
+    }
+
+    const clearCondBtn = event.target.closest("[data-enc-clear-cond]");
+    if (clearCondBtn) {
+      const cond = clearCondBtn.dataset.cond;
+      const enc = Store.getEncounter(campaignId);
+      enc.combatants = enc.combatants.map((u) => u.id === clearCondBtn.dataset.encClearCond
+        ? { ...u, conditions: { ...(u.conditions || {}), [cond]: false } }
+        : u);
+      Store.saveEncounter(campaignId, enc);
+      renderActiveView();
+      return;
+    }
+
     const toggleEncHidden = event.target.closest("[data-toggle-enc-hidden]");
     if (toggleEncHidden) {
       const enc = Store.getEncounter(campaignId);
@@ -930,16 +1379,191 @@
       renderActiveView();
       return;
     }
-    const encDmg = event.target.closest("[data-enc-dmg]");
-    if (encDmg) {
+
+    const encSta = event.target.closest("[data-enc-sta]");
+    if (encSta) {
       const enc = Store.getEncounter(campaignId);
-      enc.combatants = enc.combatants.map((u) => u.id === encDmg.dataset.encDmg
-        ? { ...u, hp: Math.max(0, Math.min(u.maxHp, u.hp + Number(encDmg.dataset.delta))) }
-        : u);
-      Store.saveEncounter(campaignId, enc);
+      const raw = enc.combatants.find((u) => u.id === encSta.dataset.encSta);
+      if (!raw) return;
+      const resolved = resolveUnitRuntime(raw, getCampaignCrew(), Store.getRobots(campaignId, true));
+      syncUnitVitalsBack(campaignId, enc, raw.id, resolved.stamina + Number(encSta.dataset.delta), resolved.hp);
       renderActiveView();
       return;
     }
+
+    const encDmg = event.target.closest("[data-enc-dmg]");
+    if (encDmg) {
+      const enc = Store.getEncounter(campaignId);
+      const raw = enc.combatants.find((u) => u.id === encDmg.dataset.encDmg);
+      if (!raw) return;
+      const resolved = resolveUnitRuntime(raw, getCampaignCrew(), Store.getRobots(campaignId, true));
+      syncUnitVitalsBack(campaignId, enc, raw.id, resolved.stamina, resolved.hp + Number(encDmg.dataset.delta));
+      renderActiveView();
+      return;
+    }
+
+    const reloadBtn = event.target.closest("[data-enc-reload]");
+    if (reloadBtn) {
+      const enc = Store.getEncounter(campaignId);
+      const crew = getCampaignCrew();
+      const bots = Store.getRobots(campaignId, true);
+      const raw = enc.combatants.find((u) => u.id === reloadBtn.dataset.encReload);
+      if (!raw) return;
+      const r = resolveUnitRuntime(raw, crew, bots);
+      const wpn = r.weapons.find((w) => w.id === r.selectedWeaponId) || r.weapons[0];
+      if (wpn && wpn.maxAmmo !== null) {
+        enc.combatants = enc.combatants.map((u) => u.id === r.id
+          ? { ...u, ammoByWeapon: { ...(u.ammoByWeapon || {}), [wpn.id]: wpn.maxAmmo } }
+          : u);
+        pushEncounterLog(enc, `${r.name} reloaded ${wpn.name} (${wpn.maxAmmo}/${wpn.maxAmmo}).`);
+        Store.saveEncounter(campaignId, enc);
+        renderActiveView();
+      }
+      return;
+    }
+
+    const attackBtn = event.target.closest("[data-enc-attack]");
+    if (attackBtn) {
+      const enc = Store.getEncounter(campaignId);
+      const crew = getCampaignCrew();
+      const bots = Store.getRobots(campaignId, true);
+      const rawAttacker = enc.combatants.find((u) => u.id === attackBtn.dataset.encAttack);
+      if (!rawAttacker) return;
+      const attacker = resolveUnitRuntime(rawAttacker, crew, bots);
+      const wpn = attacker.weapons.find((w) => w.id === attacker.selectedWeaponId) || attacker.weapons[0];
+      if (!wpn) return;
+
+      const mode = rawAttacker.selectedMode || "eff";
+      const ammoCost = mode === "double_tap" ? 2 : (mode === "auto_burst" ? Math.max(1, wpn.aspects?.auto || 1) : 1);
+      if (wpn.maxAmmo !== null) {
+        const currentAmmo = Number.isFinite(Number(rawAttacker.ammoByWeapon?.[wpn.id]))
+          ? Number(rawAttacker.ammoByWeapon[wpn.id])
+          : wpn.maxAmmo;
+        if (currentAmmo < ammoCost) {
+          window.WayfarerApp?.showNotice(`${attacker.name}'s ${wpn.name} needs Reload (${currentAmmo}/${wpn.maxAmmo} left).`, true);
+          return;
+        }
+        enc.combatants = enc.combatants.map((u) => u.id === attacker.id
+          ? { ...u, ammoByWeapon: { ...(u.ammoByWeapon || {}), [wpn.id]: currentAmmo - ammoCost } }
+          : u);
+      }
+
+      const rawTarget = rawAttacker.selectedTargetId ? enc.combatants.find((u) => u.id === rawAttacker.selectedTargetId) : null;
+      const target = rawTarget ? resolveUnitRuntime(rawTarget, crew, bots) : null;
+
+      const targetNumber = mode === "max" && !wpn.isMelee ? 10 : 8;
+      let modeDm = 0;
+      let extraDice = 0;
+      if (mode === "aim_eff" || mode === "aim_max") modeDm += attacker.loadout?.hasLaserSight ? 2 : 1;
+      if (mode === "double_tap") {
+        modeDm -= 2;
+        extraDice += 1;
+      }
+      if (mode === "auto_burst") modeDm += Math.max(1, wpn.aspects?.auto || 1);
+      if (wpn.aspects?.scattergun && mode !== "max" && mode !== "aim_max") modeDm += 1;
+      if (target) modeDm += Number(target.hitModAgainst || 0);
+
+      const atkMod = Number(wpn.attackDm || 0) + modeDm;
+      const { dice: atkDice, total: atkRaw } = rollD6(2);
+      const atkTotal = atkRaw + atkMod;
+      const isHit = atkRaw === 12 || (atkRaw !== 2 && atkTotal >= targetNumber);
+      const effect = atkTotal - targetNumber;
+
+      let outcomeText = isHit ? `Hit (Eff ${effect >= 0 ? `+${effect}` : effect})` : "Miss";
+      let logLine = `${attacker.name} attacks${target ? ` ${target.name}` : ""} with ${wpn.name} [${atkDice.join("+")}${atkMod >= 0 ? `+${atkMod}` : atkMod}=${atkTotal} vs ${targetNumber}+] -> ${outcomeText}`;
+
+      if (isHit) {
+        const dmgSpec = Store.parsePersonalDamageSpec(wpn.damage);
+        let rawDmg = 0;
+        let dmgDetail = wpn.damage;
+        if (dmgSpec.rollable) {
+          const diceCount = dmgSpec.count + extraDice;
+          const dmgRoll = rollD6(diceCount);
+          rawDmg = Math.max(0, dmgRoll.total + dmgSpec.mod);
+          dmgDetail = `[${dmgRoll.dice.join("+")}]${dmgSpec.mod ? (dmgSpec.mod > 0 ? `+${dmgSpec.mod}` : dmgSpec.mod) : ""}=${rawDmg}`;
+        } else if (dmgSpec.flat > 0) {
+          rawDmg = dmgSpec.flat;
+          dmgDetail = `${rawDmg}`;
+        }
+
+        if (target && rawDmg > 0) {
+          if (target.energyShieldReady) {
+            enc.combatants = enc.combatants.map((u) => u.id === target.id ? { ...u, energyShieldReady: false } : u);
+            outcomeText = "Energy Shield Negated!";
+            logLine += ` · ${dmgDetail} -> ⚡ Energy Shield absorbed hit & depleted!`;
+          } else if (wpn.aspects?.emp) {
+            if (target.sourceType === "robot") {
+              const afterArmor = Math.max(0, rawDmg - target.armor);
+              const fromSta = Math.min(target.stamina, afterArmor);
+              const fromHp = afterArmor - fromSta;
+              syncUnitVitalsBack(campaignId, enc, target.id, target.stamina - fromSta, target.hp - fromHp);
+              outcomeText = `EMP ${afterArmor} dmg`;
+              logLine += ` · EMP ${dmgDetail} - AR ${target.armor} = ${afterArmor} dmg to bot`;
+            } else if (target.loadout?.isCybered) {
+              const stunDmg = Math.ceil(Math.max(0, rawDmg - target.armor) / 2);
+              const nextSta = Math.max(0, target.stamina - stunDmg);
+              const stunned = stunDmg > target.stamina;
+              if (stunned) {
+                enc.combatants = enc.combatants.map((u) => u.id === target.id ? { ...u, conditions: { ...(u.conditions || {}), stunned: true } } : u);
+              }
+              syncUnitVitalsBack(campaignId, enc, target.id, nextSta, target.hp);
+              outcomeText = `EMP Stun ${stunDmg}`;
+              logLine += ` · EMP cyber shock ${stunDmg} Stamina${stunned ? " (STUNNED)" : ""}`;
+            } else {
+              outcomeText = "EMP Harmless";
+              logLine += ` · EMP harmless to uncybered target`;
+            }
+          } else {
+            const isAimedMode = mode === "aim_eff" || mode === "aim_max";
+            const bypassArmor = (wpn.isMelee && attacker.loadout?.hasArmorBreaker && effect >= 6)
+              || (!wpn.isMelee && isAimedMode && attacker.loadout?.hasDefeatArmor && effect >= 6);
+            const armorApplied = bypassArmor ? 0 : target.armor;
+            const netDmg = Math.max(0, rawDmg - armorApplied);
+            if (wpn.aspects?.stun) {
+              const nextSta = Math.max(0, target.stamina - netDmg);
+              const excess = Math.max(0, netDmg - target.stamina);
+              if (excess > 0) {
+                enc.combatants = enc.combatants.map((u) => u.id === target.id ? { ...u, conditions: { ...(u.conditions || {}), stunned: true } } : u);
+              }
+              syncUnitVitalsBack(campaignId, enc, target.id, nextSta, target.hp);
+              outcomeText = `Stun ${netDmg}${excess > 0 ? ` (${excess}r)` : ""}`;
+              logLine += ` · Stun ${dmgDetail} - AR ${armorApplied} = ${netDmg} STA${excess > 0 ? ` (Stunned ${excess} rds)` : ""}`;
+            } else {
+              const fromSta = Math.min(target.stamina, netDmg);
+              const fromHp = netDmg - fromSta;
+              syncUnitVitalsBack(campaignId, enc, target.id, target.stamina - fromSta, target.hp - fromHp);
+              outcomeText = `${netDmg} dmg`;
+              logLine += ` · ${dmgDetail}${bypassArmor ? " (Armor ignored!)" : ` - AR ${armorApplied}`} = ${netDmg} dmg (STA -${fromSta}${fromHp ? `, LB -${fromHp}` : ""})`;
+            }
+            if (wpn.aspects?.fire && rollD6(1).total >= 6) {
+              enc.combatants = enc.combatants.map((u) => u.id === target.id ? { ...u, conditions: { ...(u.conditions || {}), burning: true } } : u);
+              logLine += " · Target caught FIRE!";
+            }
+          }
+        } else if (rawDmg > 0) {
+          outcomeText = `Hit · ${rawDmg} dmg`;
+          logLine += ` · Damage ${dmgDetail}`;
+        }
+      }
+
+      enc.combatants = enc.combatants.map((u) => u.id === attacker.id ? { ...u, acted: true } : u);
+      pushEncounterLog(enc, logLine);
+      Store.saveEncounter(campaignId, enc);
+      Store.publishRoll({
+        actorName: attacker.name,
+        source: "personal",
+        formula: `${wpn.name} (${wpn.skill}) vs ${targetNumber}+`,
+        dice: atkDice,
+        modifier: atkMod,
+        total: atkTotal,
+        target: targetNumber,
+        outcome: outcomeText,
+        summary: logLine
+      });
+      renderActiveView();
+      return;
+    }
+
     const encRem = event.target.closest("[data-enc-remove]");
     if (encRem) {
       const enc = Store.getEncounter(campaignId);
@@ -953,6 +1577,34 @@
     const campaign = Store.getActiveCampaign();
     if (event.target.id === "active-desk-ship-select") {
       Store.updateCampaign(campaign.id, { activeShipId: event.target.value });
+      return;
+    }
+    const armorSel = event.target.closest("[data-crew-equip-armor]");
+    if (armorSel) {
+      const charId = armorSel.dataset.crewEquipArmor;
+      const chosenIdx = armorSel.value === "" ? -1 : Number(armorSel.value);
+      const char = window.WayfarerCharacters?.getById(charId);
+      if (char && Array.isArray(char.inventory)) {
+        const nextInv = char.inventory.map((entry, idx) => {
+          const item = getItemById(entry.itemId);
+          const cat = item?.category || entry.category;
+          const nm = item?.name || entry.name || "";
+          if (cat !== "Armor" || /energy shield/i.test(nm)) return entry;
+          return { ...entry, worn: idx === chosenIdx };
+        });
+        window.WayfarerCharacters.updateCharacter(charId, { inventory: nextInv });
+      }
+      return;
+    }
+    const shieldChk = event.target.closest("[data-crew-toggle-shield]");
+    if (shieldChk) {
+      const charId = shieldChk.dataset.crewToggleShield;
+      const invIdx = Number(shieldChk.dataset.invIdx);
+      const char = window.WayfarerCharacters?.getById(charId);
+      if (char && Array.isArray(char.inventory) && char.inventory[invIdx]) {
+        const nextInv = char.inventory.map((entry, idx) => idx === invIdx ? { ...entry, worn: shieldChk.checked } : entry);
+        window.WayfarerCharacters.updateCharacter(charId, { inventory: nextInv });
+      }
       return;
     }
     const tierSel = event.target.closest("[data-living-tier]");
@@ -977,6 +1629,28 @@
     if (encAct) {
       const enc = Store.getEncounter(campaign.id);
       enc.combatants = enc.combatants.map((u) => u.id === encAct.dataset.encActed ? { ...u, acted: encAct.checked } : u);
+      Store.saveEncounter(campaign.id, enc);
+      return;
+    }
+    const encWeaponSel = event.target.closest("[data-enc-weapon]");
+    if (encWeaponSel) {
+      const enc = Store.getEncounter(campaign.id);
+      enc.combatants = enc.combatants.map((u) => u.id === encWeaponSel.dataset.encWeapon ? { ...u, selectedWeaponId: encWeaponSel.value } : u);
+      Store.saveEncounter(campaign.id, enc);
+      renderActiveView();
+      return;
+    }
+    const encModeSel = event.target.closest("[data-enc-mode]");
+    if (encModeSel) {
+      const enc = Store.getEncounter(campaign.id);
+      enc.combatants = enc.combatants.map((u) => u.id === encModeSel.dataset.encMode ? { ...u, selectedMode: encModeSel.value } : u);
+      Store.saveEncounter(campaign.id, enc);
+      return;
+    }
+    const encTargetSel = event.target.closest("[data-enc-target]");
+    if (encTargetSel) {
+      const enc = Store.getEncounter(campaign.id);
+      enc.combatants = enc.combatants.map((u) => u.id === encTargetSel.dataset.encTarget ? { ...u, selectedTargetId: encTargetSel.value } : u);
       Store.saveEncounter(campaign.id, enc);
     }
   });
@@ -1011,12 +1685,33 @@
     }
     if (event.target.id === "add-threat-form") {
       const name = activeViewEl.querySelector("#new-threat-name")?.value.trim();
-      const hp = Number(activeViewEl.querySelector("#new-threat-hp")?.value || 14);
+      const stamina = Math.max(0, Number(activeViewEl.querySelector("#new-threat-sta")?.value || 7));
+      const hp = Math.max(1, Number(activeViewEl.querySelector("#new-threat-hp")?.value || 14));
+      const armor = Math.max(0, Number(activeViewEl.querySelector("#new-threat-armor")?.value || 0));
+      const weaponName = activeViewEl.querySelector("#new-threat-weapon")?.value.trim() || "Autopistol";
+      const weaponDamage = activeViewEl.querySelector("#new-threat-dmg")?.value.trim() || "2D";
+      const weaponAttackDm = Number(activeViewEl.querySelector("#new-threat-dm")?.value || 0);
       const hiddenFromPlayers = Boolean(activeViewEl.querySelector("#new-threat-hidden")?.checked);
       if (!name) return;
       const campaignId = Store.getActiveCampaign().id;
       const enc = Store.getEncounter(campaignId);
-      enc.combatants.push({ id: crypto.randomUUID(), name, kind: "Threat", hp, maxHp: hp, acted: false, hiddenFromPlayers });
+      enc.combatants.push({
+        id: crypto.randomUUID(),
+        sourceType: "custom",
+        name,
+        kind: "Threat",
+        stamina,
+        maxStamina: stamina,
+        hp,
+        maxHp: hp,
+        armor,
+        weaponName,
+        weaponDamage,
+        weaponAttackDm,
+        acted: false,
+        hiddenFromPlayers
+      });
+      pushEncounterLog(enc, `Added threat ${name} (AR ${armor}, STA ${stamina}, LB ${hp}, ${weaponName} ${weaponDamage}).`);
       Store.saveEncounter(campaignId, enc);
       renderActiveView();
     }
@@ -1364,7 +2059,7 @@
             return `<div class="ops-roster-row">
               <div>
                 <strong>${escapeHtml(actor?.name || "Vacant")}</strong>
-                <small>${escapeHtml(roleSpec.label)} · ${escapeHtml(roleSpec.requiredSkill)} ${escapeHtml(String(lvl))} · ${a.owner ? "Owner (Cr 0)" : `Cr ${roleSpec.salaryMonthly.toLocaleString()}/mo`}</small>
+                <small>${escapeHtml(roleSpec.label)} · ${escapeHtml(roleSpec.requiredSkill)} ${escapeHtml(String(lvl))} · ${a.owner ? "Owner (Cr 0)" : a.robotId ? "Robot (Cr 0)" : `Cr ${roleSpec.salaryMonthly.toLocaleString()}/mo`}</small>
               </div>
               <button class="text-button" type="button" data-unassign-crew="${escapeHtml(a.id)}">Remove</button>
             </div>`;
@@ -1453,37 +2148,81 @@
         </div>
       </div>`;
     } else {
-      const roleCounts = assignments.filter((a) => !a.owner).reduce((acc, a) => {
-        acc[a.role] = (acc[a.role] || 0) + 1;
-        return acc;
-      }, {});
-      const salaries = typeof getMonthlyCrewSalaries === "function" ? getMonthlyCrewSalaries(roleCounts) : 0;
-      const mortgage = ship.financed && typeof getMonthlyMortgage === "function" ? Math.round(getMonthlyMortgage(calc.totalCost)) : 0;
-      const crewAndPax = assignments.filter((a) => a.characterId).length + (pax.high || 0) + (pax.middle || 0) + (pax.steerage || 0);
-      const lifeSupport = typeof getMonthlyLifeSupport === "function" ? getMonthlyLifeSupport(crewAndPax, pax.low || 0, false) : 0;
-      const annualMaint = typeof getAnnualMaintenance === "function" ? Math.round(getAnnualMaintenance(calc.totalCost)) : 0;
-      const totalUpkeep = salaries + mortgage + lifeSupport;
+      const parsecsVal = shipSettlementOpts.parsecs ?? Math.max(1, Number(ship.design.jump || 1));
+      const econ = Store.computeMonthlyShipEconomics(ship, calc, crew, { ...shipSettlementOpts, parsecs: parsecsVal });
       const refFuel = Number(ship.fuelTons?.refined || 0);
       const unrefFuel = Number(ship.fuelTons?.unrefined || 0);
-
       const processorRate = calc.fuelProcessorTonsPerDay || 0;
       const refineDays = processorRate > 0 && unrefFuel > 0 ? Math.ceil(unrefFuel / processorRate) : 0;
       const scoopLabel = calc.hasFuelScoops ? "Scoops Fitted" : (ship.design.configuration === "distributed" ? "No Scoops (Distributed)" : "No Scoops");
+      const netSign = econ.netShipChange >= 0 ? "+" : "-";
+      const netClass = econ.netShipChange >= 0 ? "load-light" : "load-over";
+      const curDateLabel = Store.getActiveCampaign().inGameDate || "1105-001";
+
       tabBodyHtml = `<div class="ops-subpanel">
         <div class="ops-metrics-row">
-          <span>Treasury: <strong>Cr ${Number(ship.treasuryCredits || 0).toLocaleString()}</strong></span>
+          <span>Treasury: <strong>Cr ${econ.startingTreasury.toLocaleString()}</strong></span>
+          <span>Date: <strong>${escapeHtml(curDateLabel)}</strong></span>
           <span>Refined: <strong>${refFuel.toFixed(1)}t</strong> · Unrefined: <strong>${unrefFuel.toFixed(1)}t</strong> (Tank ${calc.fuelTonnage.toFixed(1)}t) · <strong>${processorRate ? `${processorRate}t/day` : "No processor"}</strong>${refineDays ? ` (~${refineDays}d to refine)` : ""} · ${scoopLabel}</span>
         </div>
+
+        <div class="ops-settlement-card">
+          <div class="ops-settlement-head">
+            <div>
+              <h4>Monthly Settlement Loop (+30 Days)</h4>
+              <p class="jump-ops-hint">Settle freight/mail &amp; passage revenue, deduct mortgage/salaries/life support &amp; crew cost of living, advance the campaign calendar, and log to Session Journal.</p>
+            </div>
+            <label class="enc-mini-field"><span>Parsecs</span><input id="ops-settle-parsecs" type="number" min="1" max="12" value="${parsecsVal}"></label>
+          </div>
+
+          <div class="ops-settlement-options">
+            <label class="field-check"><input type="checkbox" id="ops-ship-financed" ${ship.financed ? "checked" : ""}><span>Financed (1/320th cost/mo)</span></label>
+            <label class="field-check"><input type="checkbox" id="ops-ship-luxury" ${ship.luxuryLifeSupport ? "checked" : ""}><span>Luxury Life Support (Cr 4k/mo, +1D High Pax A–C)</span></label>
+            <label class="field-check"><input type="checkbox" id="ops-settle-freight" ${shipSettlementOpts.settleFreight ? "checked" : ""}><span>Settle Freight/Mail (${econ.freightLotsCount})</span></label>
+            <label class="field-check"><input type="checkbox" id="ops-settle-pax" ${shipSettlementOpts.settlePassengers ? "checked" : ""}><span>Collect Passage (${econ.paxCount})</span></label>
+            <label class="field-check"><input type="checkbox" id="ops-settle-clear-pax" ${shipSettlementOpts.clearPassengers ? "checked" : ""}><span>Disembark Pax</span></label>
+            <label class="field-check"><input type="checkbox" id="ops-settle-living" ${shipSettlementOpts.settleLiving ? "checked" : ""}><span>Pay Crew Living</span></label>
+            <label class="field-check"><input type="checkbox" id="ops-settle-pc-sal" ${shipSettlementOpts.payPcSalaries ? "checked" : ""}><span>Credit PC Salaries</span></label>
+            <label class="field-check"><input type="checkbox" id="ops-settle-calendar" ${shipSettlementOpts.advanceCalendar ? "checked" : ""}><span>Advance Calendar +30d</span></label>
+            <label class="field-check"><input type="checkbox" id="ops-settle-journal" ${shipSettlementOpts.logToJournal ? "checked" : ""}><span>Log to Session Journal</span></label>
+          </div>
+
+          <div class="ops-settlement-grid">
+            <div class="ops-settlement-metric">
+              <small>Revenue (${parsecsVal} psc)</small>
+              <strong class="load-light">+Cr ${econ.totalRevenue.toLocaleString()}</strong>
+              <span>Freight/Mail +Cr ${econ.freightRevenue.toLocaleString()} · Pax +Cr ${econ.paxRevenue.toLocaleString()}${econ.specLotsCount ? ` · ${econ.specLotsCount} spec held` : ""}</span>
+            </div>
+            <div class="ops-settlement-metric">
+              <small>Ship Upkeep</small>
+              <strong class="load-over">-Cr ${econ.totalUpkeep.toLocaleString()}</strong>
+              <span>Sal Cr ${econ.salaries.toLocaleString()} · Mortg Cr ${econ.mortgage.toLocaleString()}${ship.financed ? ` (${econ.monthsPaidCurrent}/480)` : ""} · LS Cr ${econ.lifeSupport.toLocaleString()}</span>
+            </div>
+            <div class="ops-settlement-metric">
+              <small>Net Ship Treasury</small>
+              <strong class="${netClass}">${netSign}Cr ${Math.abs(econ.netShipChange).toLocaleString()}</strong>
+              <span>After settlement: Cr ${econ.projectedTreasury.toLocaleString()}</span>
+            </div>
+            <div class="ops-settlement-metric">
+              <small>Crew Cost of Living (${econ.crewLivingRows.length})</small>
+              <strong>-Cr ${econ.totalLivingCost.toLocaleString()}</strong>
+              <span>${econ.totalPcSalariesCredited > 0 ? `PC Salaries +Cr ${econ.totalPcSalariesCredited.toLocaleString()} · ` : ""}${econ.totalShortfall > 0 ? `Shortfall Cr ${econ.totalShortfall.toLocaleString()}!` : "All tiers covered"}</span>
+            </div>
+          </div>
+
+          <p class="jump-ops-hint">Maintenance: <strong>${econ.monthsSinceMaintenance}/12 mo</strong> since service (Annual overhaul Cr ${econ.annualMaint.toLocaleString()}/yr)${econ.maintenanceOverdue ? ` · <strong class="load-over">OVERDUE CHECK DUE</strong>: 2D ${econ.engineerCheckDm >= 0 ? "+" : ""}${econ.engineerCheckDm} vs 8+ (${escapeHtml(econ.engineerLabel)})` : ""}.</p>
+
+          <div class="ops-settlement-actions">
+            <button class="button button-primary" type="button" id="ops-settle-month">Settle Month (${shipSettlementOpts.advanceCalendar ? "+30 Days" : "No Clock Advance"})</button>
+            <button class="button button-quiet" type="button" id="ops-record-upkeep">Record Upkeep Only (-Cr ${econ.totalUpkeep.toLocaleString()})</button>
+            <button class="button button-quiet" type="button" id="ops-annual-maint">Perform Annual Maint. (-Cr ${econ.annualMaint.toLocaleString()})</button>
+          </div>
+        </div>
+
         <div class="ops-split-grid">
           <div>
-            <h4>Monthly recurring costs</h4>
-            <p class="jump-ops-hint">Salaries Cr ${salaries.toLocaleString()} · Mortgage Cr ${mortgage.toLocaleString()} (${ship.monthsPaid || 0}/480 mo) · Life support Cr ${lifeSupport.toLocaleString()} · Annual Maint. reserve Cr ${annualMaint.toLocaleString()}/yr (${ship.monthsSinceMaintenance || 0} mo since service)</p>
-            <div class="active-header-actions">
-              <label class="field-check"><input type="checkbox" id="ops-ship-financed" ${ship.financed ? "checked" : ""}><span>Financed (1/320th cost/mo)</span></label>
-              <button class="button button-primary" type="button" id="ops-record-upkeep">Record Monthly Upkeep (-Cr ${totalUpkeep.toLocaleString()})</button>
-              <button class="button button-quiet" type="button" id="ops-annual-maint">Perform Annual Maint. (-Cr ${annualMaint.toLocaleString()})</button>
-            </div>
-            <div class="ops-assign-form" style="margin-top:10px;">
+            <h4>Refueling &amp; Fuel Reserve</h4>
+            <div class="ops-assign-form">
               <input id="ops-fuel-tons" type="number" min="1" max="2000" value="20" title="Fuel tons">
               <button class="button button-quiet" type="button" data-refuel="refined">Buy Refined (Cr 500/t)</button>
               <button class="button button-quiet" type="button" data-refuel="unrefined">Buy Unrefined (Cr 100/t)</button>
@@ -1543,6 +2282,30 @@
       renderShipOpsConsole();
       return;
     }
+    if (event.target.id === "ops-ship-luxury") {
+      window.ShipManager.updateShip(ship.id, { luxuryLifeSupport: event.target.checked });
+      renderShipOpsConsole();
+      return;
+    }
+    if (event.target.id === "ops-settle-parsecs") {
+      shipSettlementOpts.parsecs = Math.max(1, Math.min(12, Number(event.target.value || 1)));
+      renderShipOpsConsole();
+      return;
+    }
+    const settleBoolMap = {
+      "ops-settle-freight": "settleFreight",
+      "ops-settle-pax": "settlePassengers",
+      "ops-settle-clear-pax": "clearPassengers",
+      "ops-settle-living": "settleLiving",
+      "ops-settle-pc-sal": "payPcSalaries",
+      "ops-settle-calendar": "advanceCalendar",
+      "ops-settle-journal": "logToJournal"
+    };
+    if (settleBoolMap[event.target.id]) {
+      shipSettlementOpts[settleBoolMap[event.target.id]] = event.target.checked;
+      renderShipOpsConsole();
+      return;
+    }
     const paxInput = event.target.closest("[data-pax-tier]");
     if (paxInput) {
       const nextPax = { ...(ship.passengerManifest || { high: 0, middle: 0, steerage: 0, low: 0 }), [paxInput.dataset.paxTier]: Math.max(0, Number(paxInput.value) || 0) };
@@ -1579,8 +2342,13 @@
     if (event.target.id === "ops-roll-port") {
       const port = document.querySelector("#ops-starport-class")?.value || "C";
       const avail = typeof getAvailableFreightPassengers === "function" ? getAvailableFreightPassengers(port) : { freight: 0, high: 0, middle: 0, steerage: 0, low: 0 };
+      let luxuryBonus = false;
+      if (ship.luxuryLifeSupport && ["A", "B", "C"].includes(port)) {
+        avail.high += rollD6(1).total;
+        luxuryBonus = true;
+      }
       starportAvailability = { port, ...avail };
-      Store.publishRoll({ actorName: ship.name, source: "ship", formula: `Starport ${port} Traffic`, dice: [], modifier: 0, total: avail.freight, outcome: `${avail.freight}t freight`, summary: `Port ${port}: ${avail.freight}t freight · H:${avail.high} M:${avail.middle} S:${avail.steerage} L:${avail.low}` });
+      Store.publishRoll({ actorName: ship.name, source: "ship", formula: `Starport ${port} Traffic${luxuryBonus ? " (+Luxury)" : ""}`, dice: [], modifier: 0, total: avail.freight, outcome: `${avail.freight}t freight`, summary: `Port ${port}: ${avail.freight}t freight · H:${avail.high}${luxuryBonus ? "(+1D)" : ""} M:${avail.middle} S:${avail.steerage} L:${avail.low}` });
       renderShipOpsConsole();
       return;
     }
@@ -1611,22 +2379,122 @@
       toggleRollDrawer(true);
       return;
     }
+    if (event.target.id === "ops-settle-month") {
+      const campaign = Store.getActiveCampaign();
+      const crew = getCampaignCrew();
+      const parsecsVal = shipSettlementOpts.parsecs ?? Math.max(1, Number(ship.design.jump || 1));
+      const econ = Store.computeMonthlyShipEconomics(ship, calc, crew, { ...shipSettlementOpts, parsecs: parsecsVal });
+      const beforeDate = campaign.inGameDate || Store.formatCampaignDate(campaign.calendarYear, campaign.calendarMonth, campaign.calendarDay);
+      const updatedCamp = shipSettlementOpts.advanceCalendar
+        ? Store.advanceCampaignCalendar(campaign.id, 30)
+        : campaign;
+      const afterDate = updatedCamp.inGameDate || beforeDate;
+
+      let maintenanceNote = "";
+      if (econ.maintenanceOverdue) {
+        const { dice, total: raw } = rollD6(2);
+        const mod = econ.engineerCheckDm;
+        const total = raw + mod;
+        const ok = raw === 12 || (raw !== 2 && total >= 8);
+        maintenanceNote = ok
+          ? `Overdue check passed (${total} vs 8+)`
+          : `SYSTEM MISHAP (${total} vs 8+ — roll 1 ship Hit!)`;
+        Store.publishRoll({
+          actorName: ship.name,
+          source: "ship",
+          formula: `Overdue Maint. (Eng ${mod >= 0 ? `+${mod}` : mod} vs 8+)`,
+          dice,
+          modifier: mod,
+          total,
+          target: 8,
+          outcome: ok ? "Held together" : "System Mishap!",
+          summary: `Overdue maintenance (${econ.nextMonthsSinceMaintenance} mo): [${dice.join("+")}]${mod >= 0 ? `+${mod}` : mod} = ${total} vs 8+ -> ${maintenanceNote}`
+        });
+      }
+
+      const nextManifest = shipSettlementOpts.settleFreight
+        ? (ship.cargoManifest || []).map((l) => (l.status !== "sold" && (l.kind === "freight" || l.kind === "mail")) ? { ...l, status: "sold" } : l)
+        : (ship.cargoManifest || []);
+      const nextPax = (shipSettlementOpts.settlePassengers && shipSettlementOpts.clearPassengers)
+        ? { high: 0, middle: 0, steerage: 0, low: 0 }
+        : (ship.passengerManifest || { high: 0, middle: 0, steerage: 0, low: 0 });
+
+      const newLedgerRows = [];
+      if (econ.totalRevenue > 0) {
+        newLedgerRows.push({
+          id: crypto.randomUUID(),
+          date: afterDate,
+          amount: econ.totalRevenue,
+          description: `Monthly Settlement Revenue (Freight/Mail Cr ${econ.freightRevenue.toLocaleString()}, Pax Cr ${econ.paxRevenue.toLocaleString()})`
+        });
+      }
+      if (econ.totalUpkeep > 0) {
+        newLedgerRows.push({
+          id: crypto.randomUUID(),
+          date: afterDate,
+          amount: -econ.totalUpkeep,
+          description: `Monthly Upkeep (Sal ${econ.salaries.toLocaleString()}, Mortg ${econ.mortgage.toLocaleString()}, LS ${econ.lifeSupport.toLocaleString()})`
+        });
+      }
+
+      window.ShipManager.updateShip(ship.id, {
+        treasuryCredits: econ.projectedTreasury,
+        monthsPaid: econ.nextMonthsPaid,
+        monthsSinceMaintenance: econ.nextMonthsSinceMaintenance,
+        cargoManifest: nextManifest,
+        passengerManifest: nextPax,
+        ledger: [...newLedgerRows, ...(ship.ledger || [])].slice(0, 60)
+      });
+
+      econ.crewLivingRows.forEach((row) => {
+        if (row.salaryIncome === 0 && row.livingCost === 0) return;
+        const char = crew.find((c) => c.id === row.characterId);
+        if (!char) return;
+        window.WayfarerCharacters?.updateCharacter(char.id, {
+          playState: { ...(char.playState || {}), credits: row.nextCredits }
+        });
+      });
+
+      const netSign = econ.netShipChange >= 0 ? "+" : "-";
+      Store.publishRoll({
+        actorName: ship.name,
+        source: "ship",
+        formula: "Monthly Settlement (+30d)",
+        dice: [],
+        modifier: 0,
+        total: econ.netShipChange,
+        outcome: `${netSign}Cr ${Math.abs(econ.netShipChange).toLocaleString()}`,
+        summary: `Settled ${ship.name} (${beforeDate} -> ${afterDate}): Rev +Cr ${econ.totalRevenue.toLocaleString()}, Upkeep -Cr ${econ.totalUpkeep.toLocaleString()}, Crew Living -Cr ${econ.totalLivingCost.toLocaleString()} · Treasury Cr ${econ.projectedTreasury.toLocaleString()}`
+      });
+
+      if (shipSettlementOpts.logToJournal) {
+        Store.appendMonthlySettlementToJournal(campaign.id, {
+          ...econ,
+          shipName: ship.name,
+          financed: Boolean(ship.financed),
+          beforeDate,
+          afterDate,
+          maintenanceNote
+        });
+      }
+
+      renderShipOpsConsole();
+      renderCampaignView();
+      renderActiveView();
+      window.WayfarerApp?.showNotice(`Settled month for ${ship.name}: Net ${netSign}Cr ${Math.abs(econ.netShipChange).toLocaleString()}${shipSettlementOpts.advanceCalendar ? ` · Date ${afterDate}` : ""}.`);
+      return;
+    }
     if (event.target.id === "ops-record-upkeep") {
-      const assignments = ship.crewAssignments || [];
-      const pax = ship.passengerManifest || { high: 0, middle: 0, steerage: 0, low: 0 };
-      const roleCounts = assignments.filter((a) => !a.owner).reduce((acc, a) => { acc[a.role] = (acc[a.role] || 0) + 1; return acc; }, {});
-      const salaries = typeof getMonthlyCrewSalaries === "function" ? getMonthlyCrewSalaries(roleCounts) : 0;
-      const mortgage = ship.financed && typeof getMonthlyMortgage === "function" ? Math.round(getMonthlyMortgage(calc.totalCost)) : 0;
-      const crewAndPax = assignments.filter((a) => a.characterId).length + (pax.high || 0) + (pax.middle || 0) + (pax.steerage || 0);
-      const lifeSupport = typeof getMonthlyLifeSupport === "function" ? getMonthlyLifeSupport(crewAndPax, pax.low || 0, false) : 0;
-      const totalUpkeep = salaries + mortgage + lifeSupport;
-      const monthsPaid = (ship.monthsPaid || 0) + (ship.financed ? 1 : 0);
-      const monthsSinceMaintenance = (ship.monthsSinceMaintenance || 0) + 1;
-      const updated = recordShipLedger(ship, -totalUpkeep, `Monthly Upkeep (Sal ${salaries}, Mortg ${mortgage}, LS ${lifeSupport})`);
-      window.ShipManager.updateShip(updated.id, { monthsPaid, monthsSinceMaintenance });
-      if (monthsSinceMaintenance >= 12) {
-        const { dice, total } = rollD6(2);
-        Store.publishRoll({ actorName: ship.name, source: "ship", formula: "2D Overdue Maintenance Check (8+)", dice, modifier: 0, total, target: 8, outcome: total >= 8 ? "Held together" : "System Failure!", summary: `Skipped annual maintenance (${monthsSinceMaintenance} mo): ${total} vs 8+` });
+      const crew = getCampaignCrew();
+      const econ = Store.computeMonthlyShipEconomics(ship, calc, crew, { settleFreight: false, settlePassengers: false, settleLiving: false });
+      const updated = recordShipLedger(ship, -econ.totalUpkeep, `Monthly Upkeep (Sal ${econ.salaries.toLocaleString()}, Mortg ${econ.mortgage.toLocaleString()}, LS ${econ.lifeSupport.toLocaleString()})`);
+      window.ShipManager.updateShip(updated.id, { monthsPaid: econ.nextMonthsPaid, monthsSinceMaintenance: econ.nextMonthsSinceMaintenance });
+      if (econ.maintenanceOverdue) {
+        const { dice, total: raw } = rollD6(2);
+        const mod = econ.engineerCheckDm;
+        const total = raw + mod;
+        const ok = raw === 12 || (raw !== 2 && total >= 8);
+        Store.publishRoll({ actorName: ship.name, source: "ship", formula: `Overdue Maint. (Eng ${mod >= 0 ? `+${mod}` : mod} vs 8+)`, dice, modifier: mod, total, target: 8, outcome: ok ? "Held together" : "System Failure!", summary: `Skipped annual maintenance (${econ.nextMonthsSinceMaintenance} mo): [${dice.join("+")}]${mod >= 0 ? `+${mod}` : mod} = ${total} vs 8+` });
       }
       renderShipOpsConsole();
       return;
@@ -2690,9 +3558,26 @@
     if (deployBot) {
       const bot = Store.getRobots(campaign.id, true).find((r) => r.id === deployBot.dataset.deployBot);
       if (bot) {
-        const calc = Store.calculateRobotDesign(bot);
+        const loadout = Store.getRobotCombatLoadout(bot);
         const enc = Store.getEncounter(campaign.id);
-        enc.combatants.push({ id: crypto.randomUUID(), sourceId: bot.id, name: bot.name, kind: calc.type.label, hp: calc.chassis.lifeblood, maxHp: calc.chassis.lifeblood, acted: false, hiddenFromPlayers: Boolean(bot.hiddenFromPlayers) });
+        enc.combatants.push({
+          id: crypto.randomUUID(),
+          sourceType: "robot",
+          sourceId: bot.id,
+          name: bot.name,
+          kind: loadout.calc.type.label,
+          stamina: loadout.stamina,
+          maxStamina: loadout.staminaMax,
+          hp: loadout.lifeblood,
+          maxHp: loadout.lifebloodMax,
+          armor: loadout.armor,
+          hasHoloCamo: loadout.hasHoloCamo,
+          hitModAgainst: loadout.hitModAgainst,
+          selectedWeaponId: loadout.weapons[0]?.id || "",
+          acted: false,
+          hiddenFromPlayers: Boolean(bot.hiddenFromPlayers)
+        });
+        pushEncounterLog(enc, `Deployed ${bot.name} (AR ${loadout.armor}, STA ${loadout.stamina}/${loadout.staminaMax}, LB ${loadout.lifeblood}/${loadout.lifebloodMax}).`);
         Store.saveEncounter(campaign.id, enc);
         window.WayfarerApp?.showNotice(`Deployed ${bot.name} to Active Desk encounter.`);
       }

@@ -422,6 +422,7 @@
       calendarDay: nextDay,
       inGameDate: formatCampaignDate(nextYear, nextMonth, nextDay)
     });
+    return campaigns.find((c) => c.id === campaign.id) || getActiveCampaign();
   }
 
   function isItemHiddenForPlayers(item, campaign = getActiveCampaign()) {
@@ -500,10 +501,13 @@
     let hasBastet = false;
     let hasHercules = false;
     let hasMinerva = false;
+    let hasInternalBlade = false;
+    let hasAdvancedCyberarms = false;
+    let hasNeuralBooster = false;
 
     inventory.forEach((entry) => {
-      if (entry.category !== "Cybernetics") return;
       const item = typeof resolveItemFn === "function" ? resolveItemFn(entry.itemId) : null;
+      if ((item?.category || entry.category) !== "Cybernetics") return;
       const name = (item?.name || entry.name || "").toLocaleLowerCase();
       const cp = entry.cyberPoints ?? (item?.cyberGrade ? ({ A: 0, B: 1, C: 2, R: 3 }[item.cyberGrade] ?? 0) : 0);
       cyberPoints += cp * (entry.quantity || 1);
@@ -522,6 +526,9 @@
       if (name.includes("bastet")) hasBastet = true;
       if (name.includes("hercules")) hasHercules = true;
       if (name.includes("minerva")) hasMinerva = true;
+      if (name.includes("internal blade")) hasInternalBlade = true;
+      if (name.includes("advanced cyberarm")) hasAdvancedCyberarms = true;
+      if (name.includes("neural booster")) hasNeuralBooster = true;
     });
 
     return {
@@ -536,7 +543,10 @@
       hasVacuumAdaptation,
       hasBastet,
       hasHercules,
-      hasMinerva
+      hasMinerva,
+      hasInternalBlade,
+      hasAdvancedCyberarms,
+      hasNeuralBooster
     };
   }
 
@@ -569,8 +579,12 @@
     const { effective, effects } = getEffectiveCharacteristics(character, resolveItemFn);
     const skillMap = parseSkillMap(character);
     const athletics = skillMap.get("athletics")?.level || 0;
-    const maxStamina = Math.max(1, effective.end + athletics);
-    const maxLifeblood = maxStamina * 2;
+    const traitList = Array.isArray(character?.traits) ? character.traits : [];
+    const hardyCount = traitList.filter((t) => /^hardy$/i.test(String(t).trim())).length;
+    const hardToKillCount = traitList.filter((t) => /^hard to kill$/i.test(String(t).trim())).length;
+    const baseStamina = Math.max(1, effective.end + athletics);
+    const maxStamina = baseStamina + hardyCount * 5;
+    const maxLifeblood = baseStamina * 2 + hardToKillCount * 5;
     const ps = character?.playState || {};
     const stamina = Number.isFinite(Number(ps.staminaCurrent))
       ? Math.min(maxStamina, Math.max(0, Number(ps.staminaCurrent)))
@@ -585,12 +599,38 @@
     const socSqualorPenalty = effective.soc >= 10 && livingTier !== "shipboard" && livingTier !== "high" && livingTier !== "elite";
 
     let wornArmor = 0;
-    (character?.inventory || []).forEach((entry) => {
-      if (!entry.worn) return;
+    let wornArmorName = "";
+    let hasEnergyShield = false;
+    let wearingPoweredArmor = false;
+    let hasMeleeShield = false;
+    const wornArmors = [];
+    const inventory = character?.inventory || [];
+    const anyWeaponEquipped = inventory.some((entry) => {
       const item = typeof resolveItemFn === "function" ? resolveItemFn(entry.itemId) : null;
-      if (item?.category === "Armor" && item.protection) {
-        const match = String(item.protection).match(/\d+/);
-        if (match) wornArmor = Math.max(wornArmor, Number(match[0]));
+      return entry.worn && (item?.category || entry.category) === "Weapons";
+    });
+
+    inventory.forEach((entry) => {
+      const item = typeof resolveItemFn === "function" ? resolveItemFn(entry.itemId) : null;
+      const cat = item?.category || entry.category;
+      const name = item?.name || entry.name || "";
+      if (cat === "Weapons" && /^shield$/i.test(name.trim()) && (entry.worn || !anyWeaponEquipped)) {
+        hasMeleeShield = true;
+      }
+      if (!entry.worn || cat !== "Armor") return;
+      if (/energy shield/i.test(name)) {
+        hasEnergyShield = true;
+        wornArmors.push({ itemId: entry.itemId, name, protection: "Special", numericProtection: 0, isEnergyShield: true });
+        return;
+      }
+      if (/powered armor/i.test(name)) wearingPoweredArmor = true;
+      const protRaw = item?.protection ?? entry.protection;
+      const match = String(protRaw || "").match(/\d+/);
+      const numericProtection = match ? Number(match[0]) : 0;
+      wornArmors.push({ itemId: entry.itemId, name, protection: protRaw || String(numericProtection), numericProtection, isEnergyShield: false });
+      if (numericProtection >= wornArmor) {
+        wornArmor = numericProtection;
+        wornArmorName = name;
       }
     });
 
@@ -600,6 +640,9 @@
     else if (lifeblood < maxLifeblood) statusTags.push(effects.hasBerserker ? "Wounded (Berserker active)" : "Wounded");
     if (stamina <= 0 && lifeblood > 0) statusTags.push("Winded");
     if (fatigued) statusTags.push("Fatigued (DM-2)");
+    if (wearingPoweredArmor) statusTags.push("Powered Armor (STR/DEX DM+2, Melee +4)");
+    if (hasEnergyShield) statusTags.push("Energy Shield");
+    if (hasMeleeShield) statusTags.push("Shield (DM-1 to hit)");
     if (effects.cyberDissociation) statusTags.push("Cyber-Dissociation (DM-2 social)");
     if (socSqualorPenalty) statusTags.push("SOC 10+ Squalor (DM-2 high society)");
     if (medicalDebt > 0) statusTags.push(`Medical Debt (Cr ${medicalDebt.toLocaleString()})`);
@@ -616,9 +659,486 @@
       socSqualorPenalty,
       totalArmor,
       wornArmor,
+      wornArmorName,
+      wornArmors,
+      hasEnergyShield,
+      wearingPoweredArmor,
+      hasMeleeShield,
       effects,
       effective,
       statusTags
+    };
+  }
+
+  function parsePersonalDamageSpec(damageText) {
+    const raw = String(damageText || "").trim();
+    if (!raw || raw === "-" || /by grenade/i.test(raw)) {
+      return { rollable: false, count: 0, mod: 0, flat: 0, formula: raw || "-" };
+    }
+    const diceMatch = raw.match(/(\d+)D([+-]\d+)?/i);
+    if (diceMatch) {
+      return {
+        rollable: true,
+        count: Math.min(24, Math.max(1, Number(diceMatch[1]))),
+        mod: diceMatch[2] ? Number(diceMatch[2]) : 0,
+        flat: 0,
+        formula: `${diceMatch[1]}D${diceMatch[2] || ""}`
+      };
+    }
+    const flatMatch = raw.match(/^-?\d+$/);
+    if (flatMatch) {
+      return { rollable: false, count: 0, mod: 0, flat: Number(raw), formula: raw };
+    }
+    return { rollable: false, count: 0, mod: 0, flat: 0, formula: raw };
+  }
+
+  function parseWeaponAspects(aspectsText) {
+    const raw = String(aspectsText || "");
+    const autoMatch = raw.match(/\bAuto\s*(\d+)/i);
+    const avMatch = raw.match(/(\d+)\s*AV\s*hits?/i);
+    const blastMatch = raw.match(/\bBlast\s*(\d+D?)/i);
+    return {
+      auto: autoMatch ? Number(autoMatch[1]) : 0,
+      avHits: avMatch ? Number(avMatch[1]) : 0,
+      blast: blastMatch ? blastMatch[1] : "",
+      bulky: /\bBulky\b/i.test(raw),
+      doubleTap: /\bDouble Tap\b/i.test(raw),
+      fire: /\bFire\b/i.test(raw),
+      laser: /\bLaser\b/i.test(raw),
+      scattergun: /\bScattergun\b/i.test(raw),
+      stun: /\bStun\b/i.test(raw),
+      throwable: /\bThrowable\b/i.test(raw),
+      twoHanded: /\bTwo-Handed\b/i.test(raw),
+      zeroG: /\bZero-G\b/i.test(raw)
+    };
+  }
+
+  function getCharacterCombatLoadout(character, resolveItemFn) {
+    const derived = getCharacterDerivedHealth(character, resolveItemFn);
+    const skillMap = parseSkillMap(character);
+    const joat = skillMap.get("jack of all trades")?.level || 0;
+    const traitSet = new Set((character?.traits || []).map((t) => String(t).trim().toLocaleLowerCase()));
+    const hasWeaponHandling = traitSet.has("weapon handling");
+    const hasSprayNPray = traitSet.has("spray n' pray");
+    const hasExplosiveExpert = traitSet.has("explosive expert");
+    const hasCombatReadiness = traitSet.has("combat readiness");
+    const hasArmorBreaker = traitSet.has("armor breaker");
+    const hasDefeatArmor = traitSet.has("defeat armor");
+    const hasCqc = traitSet.has("close quarters combatant");
+
+    const strDm = getCharacteristicDm(derived.effective.str) + (derived.wearingPoweredArmor ? 2 : 0);
+    const dexDm = getCharacteristicDm(derived.effective.dex) + (derived.wearingPoweredArmor ? 2 : 0);
+    const intDm = getCharacteristicDm(derived.effective.int);
+    const eduDm = getCharacteristicDm(derived.effective.edu);
+    const fatigueDm = derived.fatigued ? -2 : 0;
+
+    const inventory = character?.inventory || [];
+    const accessoryNames = [];
+    let hasSmartWeapon = false;
+    let hasLaserSight = false;
+    let hasScope = false;
+    let hasTripod = false;
+    let hasSilencer = false;
+    let hasBayonet = false;
+    let hasRifleSized = false;
+
+    inventory.forEach((entry) => {
+      const item = typeof resolveItemFn === "function" ? resolveItemFn(entry.itemId) : null;
+      const name = String(item?.name || entry.name || "");
+      const group = String(item?.group || "");
+      if (group === "Small Arm Accessories" || /laser sight|scope|silencer|smart weapon|tripod|bayonet/i.test(name)) {
+        accessoryNames.push(name);
+        if (/smart weapon/i.test(name)) hasSmartWeapon = true;
+        if (/laser sight/i.test(name)) hasLaserSight = true;
+        if (/scope/i.test(name)) hasScope = true;
+        if (/tripod/i.test(name)) hasTripod = true;
+        if (/silencer/i.test(name)) hasSilencer = true;
+        if (/bayonet/i.test(name)) hasBayonet = true;
+      }
+      if (/rifle|carbine|shotgun|machinegun|launcher|laser rifle|plasma|fusion|crossbow|bow/i.test(name)) {
+        hasRifleSized = true;
+      }
+    });
+
+    const meleeBonus = (derived.wearingPoweredArmor ? 4 : 0);
+    const rawWeapons = [];
+
+    inventory.forEach((entry) => {
+      const item = typeof resolveItemFn === "function" ? resolveItemFn(entry.itemId) : null;
+      if (!item || item.category !== "Weapons") return;
+      const passiveAcc = item.group === "Small Arm Accessories" && !item.damage;
+      if (passiveAcc) return;
+
+      const isBayonet = /bayonet/i.test(item.name);
+      const isMelee = item.group === "Melee Weapons" || isBayonet;
+      const isGrenade = item.group === "Grenades & Explosives";
+      const isHeavy = item.group === "Heavy Weapons";
+      const isGunnery = item.group === "Gunnery Weapons";
+      const isPlastique = /plastique/i.test(item.name);
+
+      let skillName = String(item.skill || "").split("/")[0].trim();
+      if (!skillName) {
+        if (isMelee) skillName = "Melee Combat";
+        else if (isHeavy) skillName = "Heavy Weapons";
+        else if (isGunnery) skillName = "Gunnery";
+        else if (isGrenade) skillName = isPlastique ? "Demolitions" : "Athletics";
+        else skillName = "Gun Combat";
+      }
+      const skillEntry = skillMap.get(skillName.toLocaleLowerCase());
+      const skillDm = skillEntry ? skillEntry.level : Math.min(0, -3 + joat);
+      const statDm = isMelee ? strDm : (isPlastique ? eduDm : (isGunnery ? intDm : dexDm));
+      const aspects = parseWeaponAspects(item.aspects);
+      const autoRating = aspects.auto > 0 && hasSprayNPray ? aspects.auto + 1 : aspects.auto;
+      const bulkyPenalty = aspects.bulky && derived.effective.str <= 8 && !hasWeaponHandling && !(isHeavy && hasTripod) ? -2 : 0;
+      const smartBonus = !isMelee && !isGrenade && hasSmartWeapon ? 1 : 0;
+
+      let damageStr = item.damage || "-";
+      if (isBayonet && hasRifleSized) damageStr = "3D";
+      else if (isBayonet) damageStr = "1D";
+
+      const dmgSpec = parsePersonalDamageSpec(damageStr);
+      let effectiveDamage = damageStr;
+      if (dmgSpec.rollable) {
+        const extraMod = (isMelee ? meleeBonus : 0);
+        const extraDice = isGrenade && hasExplosiveExpert ? 1 : 0;
+        const totalDice = dmgSpec.count + extraDice;
+        const totalMod = dmgSpec.mod + extraMod;
+        effectiveDamage = `${totalDice}D${totalMod ? (totalMod > 0 ? `+${totalMod}` : totalMod) : ""}`;
+      }
+
+      const magMatch = String(item.magazine || "").match(/^(\d+)/);
+      const maxAmmo = magMatch ? Number(magMatch[1]) : null;
+      const emp = /emp/i.test(item.name);
+
+      rawWeapons.push({
+        id: item.id,
+        name: item.name,
+        group: item.group || "Weapons",
+        equipped: Boolean(entry.worn),
+        quantity: entry.quantity || 1,
+        skill: skillName,
+        skillLevel: skillEntry ? skillEntry.level : null,
+        attackDm: skillDm + statDm + fatigueDm + bulkyPenalty + smartBonus,
+        damage: effectiveDamage,
+        baseDamage: damageStr,
+        range: isGrenade && /STR×/i.test(item.range || "")
+          ? `${derived.effective.str * (traitSet.has("throwing arm") ? 6 : 4)}/${derived.effective.str * (traitSet.has("throwing arm") ? 12 : 8)}`
+          : (item.range || (isMelee ? "Melee" : "")),
+        maxAmmo,
+        aspectsText: item.aspects || "",
+        aspects: { ...aspects, auto: autoRating, emp },
+        isMelee,
+        isGrenade,
+        isHeavy,
+        isGunnery
+      });
+    });
+
+    const meleeSkill = skillMap.get("melee combat");
+    const meleeSkillDm = meleeSkill ? meleeSkill.level : Math.min(0, -3 + joat);
+    if (derived.effects.hasInternalBlade) {
+      const bladeMod = meleeBonus + (derived.effects.hasAdvancedCyberarms ? 4 : 0);
+      rawWeapons.push({
+        id: "cyber-internal-blade",
+        name: "Internal Blade (Cyber)",
+        group: "Melee Weapons",
+        equipped: true,
+        quantity: 1,
+        skill: "Melee Combat",
+        skillLevel: meleeSkill ? meleeSkill.level : null,
+        attackDm: meleeSkillDm + strDm + fatigueDm,
+        damage: `2D${bladeMod ? `+${bladeMod}` : ""}`,
+        baseDamage: "2D",
+        range: "Melee",
+        maxAmmo: null,
+        aspectsText: "Concealed cyberblade",
+        aspects: parseWeaponAspects(""),
+        isMelee: true
+      });
+    }
+
+    const unarmedFlat = Math.max(1, strDm) + meleeBonus + (derived.effects.hasAdvancedCyberarms ? 4 : 0);
+    rawWeapons.push({
+      id: "unarmed-strike",
+      name: derived.effects.hasAdvancedCyberarms ? "Unarmed Strike (Cyberarms)" : "Unarmed Strike",
+      group: "Melee Weapons",
+      equipped: !rawWeapons.some((w) => w.equipped),
+      quantity: 1,
+      skill: "Melee Combat",
+      skillLevel: meleeSkill ? meleeSkill.level : null,
+      attackDm: meleeSkillDm + strDm + fatigueDm,
+      damage: String(unarmedFlat),
+      baseDamage: "STR DM",
+      range: "Melee",
+      maxAmmo: null,
+      aspectsText: "Min 1 damage",
+      aspects: parseWeaponAspects(""),
+      isMelee: true
+    });
+
+    rawWeapons.sort((a, b) => Number(b.equipped) - Number(a.equipped));
+
+    const tacticsLevel = skillMap.get("tactics")?.level;
+    const initSkillDm = Number.isFinite(tacticsLevel) ? tacticsLevel : Math.min(0, -3 + joat);
+    const initiativeBonus = initSkillDm + intDm + fatigueDm;
+
+    return {
+      derived,
+      weapons: rawWeapons,
+      accessories: accessoryNames,
+      hasSmartWeapon,
+      hasLaserSight,
+      hasScope,
+      hasSilencer,
+      hasTripod,
+      hasArmorBreaker,
+      hasDefeatArmor,
+      hasCqc,
+      isCybered: derived.effects.cyberPoints > 0 || (character?.inventory || []).some((e) => ((typeof resolveItemFn === "function" ? resolveItemFn(e.itemId)?.category : null) || e.category) === "Cybernetics"),
+      initiativeBonus,
+      initiativeAdvantage: hasCombatReadiness || derived.effects.hasNeuralBooster
+    };
+  }
+
+  function getRobotCombatLoadout(robot) {
+    const calc = calculateRobotDesign(robot || {});
+    const mods = robot?.mods || {};
+    const skillMap = new Map();
+    (robot?.skills || []).forEach((raw) => {
+      const m = String(raw || "").trim().match(/^(.+?)\s+(\d+)$/);
+      if (m) skillMap.set(m[1].toLocaleLowerCase(), Number(m[2]));
+    });
+    const cpuIntDm = Number.isFinite(calc.cpu.intDm) ? calc.cpu.intDm : 0;
+    const targetingBonus = mods.targeting ? 1 : 0;
+    const weapons = [];
+    if (Number(mods["weapon-light"] || 0) > 0) {
+      const gunLvl = skillMap.get("gun combat") ?? 0;
+      weapons.push({
+        id: "robot-weapon-light",
+        name: "Light Weapon Mount (SMG)",
+        group: "Projectile Weapons",
+        equipped: true,
+        skill: "Gun Combat",
+        attackDm: gunLvl + targetingBonus,
+        damage: "2D",
+        range: "30/100",
+        maxAmmo: mods.munitions ? 60 : 30,
+        aspectsText: "Auto 3",
+        aspects: parseWeaponAspects("Auto 3"),
+        isMelee: false
+      });
+    }
+    if (Number(mods["weapon-heavy"] || 0) > 0) {
+      const heavyLvl = skillMap.get("heavy weapons") ?? skillMap.get("gun combat") ?? 0;
+      weapons.push({
+        id: "robot-weapon-heavy",
+        name: "Heavy Weapon Mount (LMG)",
+        group: "Heavy Weapons",
+        equipped: true,
+        skill: "Heavy Weapons",
+        attackDm: heavyLvl + targetingBonus,
+        damage: "3D",
+        range: "200/400",
+        maxAmmo: mods.munitions ? 200 : 100,
+        aspectsText: "Auto 4",
+        aspects: parseWeaponAspects("Auto 4"),
+        isMelee: false
+      });
+    }
+    const meleeLvl = skillMap.get("melee combat") ?? 0;
+    if (Number(mods.claws || 0) > 0) {
+      weapons.push({
+        id: "robot-claws",
+        name: "Retractable Claws",
+        group: "Melee Weapons",
+        equipped: true,
+        skill: "Melee Combat",
+        attackDm: meleeLvl,
+        damage: "3D",
+        range: "Melee",
+        maxAmmo: null,
+        aspectsText: "",
+        aspects: parseWeaponAspects(""),
+        isMelee: true
+      });
+    }
+    weapons.push({
+      id: "robot-unarmed",
+      name: `Chassis Strike (${calc.chassis.unarmed})`,
+      group: "Melee Weapons",
+      equipped: weapons.length === 0,
+      skill: "Melee Combat",
+      attackDm: meleeLvl,
+      damage: calc.chassis.unarmed,
+      range: "Melee",
+      maxAmmo: null,
+      aspectsText: "",
+      aspects: parseWeaponAspects(""),
+      isMelee: true
+    });
+
+    const tacticsLvl = skillMap.get("tactics") ?? 0;
+    return {
+      calc,
+      staminaMax: calc.chassis.stamina,
+      lifebloodMax: calc.chassis.lifeblood,
+      stamina: Math.min(calc.chassis.stamina, Math.max(0, Number(robot?.staminaCurrent ?? calc.chassis.stamina))),
+      lifeblood: Math.min(calc.chassis.lifeblood, Math.max(0, Number(robot?.lifebloodCurrent ?? calc.chassis.lifeblood))),
+      armor: calc.totalArmor,
+      hasHoloCamo: Boolean(mods["holo-camo"]),
+      hasSelfRepair: Boolean(mods["self-repair"]),
+      hitModAgainst: (calc.chassis.hitMod || 0) + (mods["holo-camo"] ? -2 : 0),
+      weapons,
+      initiativeBonus: tacticsLvl + cpuIntDm
+    };
+  }
+
+  function computeMonthlyShipEconomics(ship, calc, crew = [], options = {}) {
+    const parsecs = Math.max(1, Number(options.parsecs ?? ship?.design?.jump ?? 1));
+    const settleFreight = options.settleFreight !== false;
+    const settlePassengers = options.settlePassengers !== false;
+    const settleLiving = options.settleLiving !== false;
+    const payPcSalaries = options.payPcSalaries !== false;
+
+    const assignments = Array.isArray(ship?.crewAssignments) ? ship.crewAssignments : [];
+    const pcSalaryMap = {};
+    const roleCounts = {};
+    let salaries = 0;
+
+    assignments.forEach((a) => {
+      if (a.owner || a.robotId) return;
+      const roleSpec = SHIP_ROLES.find((r) => r.id === a.role);
+      const pay = roleSpec ? roleSpec.salaryMonthly : 0;
+      if (pay <= 0) return;
+      roleCounts[a.role] = (roleCounts[a.role] || 0) + 1;
+      salaries += pay;
+      if (a.characterId) {
+        pcSalaryMap[a.characterId] = (pcSalaryMap[a.characterId] || 0) + pay;
+      }
+    });
+
+    const totalCostMCr = Number(calc?.totalCost || 0);
+    const monthsPaidCurrent = Math.max(0, Number(ship?.monthsPaid || 0));
+    const mortgageActive = Boolean(ship?.financed) && monthsPaidCurrent < 480;
+    const mortgage = mortgageActive ? Math.round((totalCostMCr * 1000000) / 320) : 0;
+    const nextMonthsPaid = mortgageActive ? monthsPaidCurrent + 1 : monthsPaidCurrent;
+
+    const pax = ship?.passengerManifest || { high: 0, middle: 0, steerage: 0, low: 0 };
+    const paxHigh = Math.max(0, Number(pax.high || 0));
+    const paxMiddle = Math.max(0, Number(pax.middle || 0));
+    const paxSteerage = Math.max(0, Number(pax.steerage || 0));
+    const paxLow = Math.max(0, Number(pax.low || 0));
+
+    const uniqueLivingCrewIds = new Set(assignments.filter((a) => a.characterId).map((a) => a.characterId));
+    const crewAndPax = uniqueLivingCrewIds.size + paxHigh + paxMiddle + paxSteerage;
+    const luxury = Boolean(ship?.luxuryLifeSupport);
+    const lifeSupport = crewAndPax * (luxury ? 4000 : 2000) + paxLow * 100;
+    const totalUpkeep = salaries + mortgage + lifeSupport;
+
+    const annualMaint = Math.round(totalCostMCr * 1000000 * 0.001);
+    const monthsSinceMaintenance = Math.max(0, Number(ship?.monthsSinceMaintenance || 0));
+    const nextMonthsSinceMaintenance = monthsSinceMaintenance + 1;
+    const maintenanceOverdue = nextMonthsSinceMaintenance >= 12;
+    const maintSkippedExtra = Math.max(0, nextMonthsSinceMaintenance - 12);
+
+    const assignedEngineers = assignments
+      .filter((a) => a.role === "engineer" && a.characterId)
+      .map((a) => crew.find((c) => c.id === a.characterId))
+      .filter(Boolean);
+    let bestEngineerDm = -3;
+    let engineerLabel = "No Engineer (untrained -3)";
+    if (assignedEngineers.length > 0) {
+      bestEngineerDm = -99;
+      assignedEngineers.forEach((c) => {
+        const sm = parseSkillMap(c);
+        const eng = sm.get("engineering")?.level;
+        const joat = sm.get("jack of all trades")?.level || 0;
+        const skillDm = Number.isFinite(eng) ? eng : Math.min(0, -3 + joat);
+        const intDm = getCharacteristicDm(c.attributes?.int);
+        const dm = skillDm + intDm;
+        if (dm > bestEngineerDm) {
+          bestEngineerDm = dm;
+          engineerLabel = `${c.name} (Eng ${Number.isFinite(eng) ? eng : "untr."} + INT ${intDm >= 0 ? "+" : ""}${intDm})`;
+        }
+      });
+    }
+    const engineerCheckDm = bestEngineerDm - maintSkippedExtra;
+
+    const cargoList = Array.isArray(ship?.cargoManifest) ? ship.cargoManifest : [];
+    const freightLots = cargoList.filter((l) => l.status !== "sold" && (l.kind === "freight" || l.kind === "mail"));
+    const specLotsCount = cargoList.filter((l) => l.status !== "sold" && l.kind === "spec").length;
+    const freightRevenue = settleFreight
+      ? freightLots.reduce((sum, l) => sum + Math.max(0, Number(l.expectedRevenue || 0)), 0)
+      : 0;
+    const paxRevenue = settlePassengers
+      ? (paxHigh * 10000 + paxMiddle * 8000 + paxSteerage * 3000 + paxLow * 1000) * parsecs
+      : 0;
+    const totalRevenue = freightRevenue + paxRevenue;
+    const netShipChange = totalRevenue - totalUpkeep;
+    const startingTreasury = Number(ship?.treasuryCredits || 0);
+    const projectedTreasury = startingTreasury + netShipChange;
+
+    const crewLivingRows = (Array.isArray(crew) ? crew : []).map((c) => {
+      const d = getCharacterDerivedHealth(c);
+      const tier = LIVING_EXPENSE_TIERS[d.livingTier] || LIVING_EXPENSE_TIERS.shipboard;
+      const livingCost = settleLiving ? tier.monthlyCr : 0;
+      const salaryIncome = payPcSalaries ? (pcSalaryMap[c.id] || 0) : 0;
+      const availableAfterSalary = d.credits + salaryIncome;
+      const shortfall = Math.max(0, livingCost - availableAfterSalary);
+      const nextCredits = Math.max(0, availableAfterSalary - livingCost);
+      return {
+        characterId: c.id,
+        name: c.name,
+        tierId: tier.id,
+        tierLabel: tier.id.charAt(0).toUpperCase() + tier.id.slice(1),
+        tierMonthlyCr: tier.monthlyCr,
+        livingCost,
+        salaryIncome,
+        startingCredits: d.credits,
+        nextCredits,
+        shortfall,
+        socSqualorPenalty: d.socSqualorPenalty
+      };
+    });
+
+    const totalLivingCost = crewLivingRows.reduce((s, r) => s + r.livingCost, 0);
+    const totalPcSalariesCredited = crewLivingRows.reduce((s, r) => s + r.salaryIncome, 0);
+    const totalShortfall = crewLivingRows.reduce((s, r) => s + r.shortfall, 0);
+
+    return {
+      parsecs,
+      roleCounts,
+      salaries,
+      mortgage,
+      mortgageActive,
+      monthsPaidCurrent,
+      nextMonthsPaid,
+      crewAndPax,
+      lowBerths: paxLow,
+      luxury,
+      lifeSupport,
+      totalUpkeep,
+      annualMaint,
+      monthsSinceMaintenance,
+      nextMonthsSinceMaintenance,
+      maintenanceOverdue,
+      maintSkippedExtra,
+      engineerCheckDm,
+      engineerLabel,
+      freightLots,
+      freightLotsCount: freightLots.length,
+      specLotsCount,
+      paxCount: paxHigh + paxMiddle + paxSteerage + paxLow,
+      freightRevenue,
+      paxRevenue,
+      totalRevenue,
+      netShipChange,
+      startingTreasury,
+      projectedTreasury,
+      crewLivingRows,
+      totalLivingCost,
+      totalPcSalariesCredited,
+      totalShortfall
     };
   }
 
@@ -705,7 +1225,7 @@
 
   function appendRollToLatestJournal(roll) {
     const campaign = getActiveCampaign();
-    const sessions = getSessions(campaign.id, true);
+    const sessions = getSessions(campaign.id, !isPlayerView());
     const line = `[Roll: ${roll.actorName} · ${roll.summary || `${roll.formula} = ${roll.total}`}]`;
     if (sessions.length === 0) {
       saveSessionEntry({
@@ -719,6 +1239,47 @@
     } else {
       const latest = sessions[0];
       const nextBody = latest.body ? `${latest.body.trimEnd()}\n${line}` : line;
+      saveSessionEntry({ ...latest, body: nextBody });
+    }
+  }
+
+  function appendMonthlySettlementToJournal(campaignId, report) {
+    const campaign = campaigns.find((c) => c.id === campaignId) || getActiveCampaign();
+    const sessions = getSessions(campaign.id, !isPlayerView());
+    const netSign = report.netShipChange >= 0 ? "+" : "-";
+    const livingSummary = report.crewLivingRows?.length
+      ? report.crewLivingRows.map((r) => {
+          const parts = [];
+          if (r.salaryIncome > 0) parts.push(`+Cr ${r.salaryIncome.toLocaleString()} salary`);
+          if (r.livingCost > 0) parts.push(`-Cr ${r.livingCost.toLocaleString()} ${r.tierLabel}`);
+          else parts.push(`${r.tierLabel} Cr 0`);
+          if (r.shortfall > 0) parts.push(`SHORTFALL Cr ${r.shortfall.toLocaleString()}`);
+          return `${r.name} (${parts.join(", ")})`;
+        }).join("; ")
+      : "No campaign crew";
+
+    const lines = [
+      `[Monthly Settlement — ${report.shipName} · ${report.beforeDate} -> ${report.afterDate}]`,
+      `- Location: ${campaign.currentSystem || "Frontier"} · Parsecs: ${report.parsecs} psc · Treasury: Cr ${report.startingTreasury.toLocaleString()} -> Cr ${report.projectedTreasury.toLocaleString()} (Net ${netSign}Cr ${Math.abs(report.netShipChange).toLocaleString()})`,
+      `- Revenue: +Cr ${report.totalRevenue.toLocaleString()} (Freight/Mail +Cr ${report.freightRevenue.toLocaleString()} [${report.freightLotsCount} lot(s)], Passage +Cr ${report.paxRevenue.toLocaleString()})`,
+      `- Upkeep: -Cr ${report.totalUpkeep.toLocaleString()} (Salaries -Cr ${report.salaries.toLocaleString()}, Mortgage -Cr ${report.mortgage.toLocaleString()}${report.financed ? ` [${report.nextMonthsPaid}/480 mo]` : ""}, Life Support -Cr ${report.lifeSupport.toLocaleString()}${report.luxury ? " Luxury" : ""})`,
+      `- Crew Cost of Living: ${livingSummary}`,
+      `- Maintenance: ${report.nextMonthsSinceMaintenance}/12 mo since service${report.maintenanceNote ? ` · ${report.maintenanceNote}` : ""}`
+    ];
+    const block = lines.join("\n");
+
+    if (sessions.length === 0) {
+      saveSessionEntry({
+        campaignId: campaign.id,
+        sessionNumber: 1,
+        inGameDate: report.afterDate || campaign.inGameDate,
+        location: campaign.currentSystem,
+        title: `Session 1 — ${report.shipName} Operations`,
+        body: block
+      });
+    } else {
+      const latest = sessions[0];
+      const nextBody = latest.body ? `${latest.body.trimEnd()}\n\n${block}` : block;
       saveSessionEntry({ ...latest, body: nextBody });
     }
   }
@@ -798,15 +1359,57 @@
     notifyChange("wayfarer:journal-changed");
   }
 
+  function normalizeEncounterState(raw) {
+    const combatants = Array.isArray(raw?.combatants)
+      ? raw.combatants.map((u) => {
+          const maxHp = Math.max(1, Number(u?.maxHp ?? u?.hp ?? 14));
+          const hp = Math.min(maxHp, Math.max(0, Number(u?.hp ?? maxHp)));
+          const maxStamina = Math.max(0, Number(u?.maxStamina ?? Math.ceil(maxHp / 2)));
+          const stamina = Math.min(maxStamina, Math.max(0, Number(u?.stamina ?? maxStamina)));
+          return {
+            ...u,
+            id: u?.id || crypto.randomUUID(),
+            sourceType: u?.sourceType || (u?.sourceId ? "linked" : "custom"),
+            hp,
+            maxHp,
+            stamina,
+            maxStamina,
+            armor: Math.max(0, Number(u?.armor || 0)),
+            initiative: Number.isFinite(Number(u?.initiative)) ? Number(u.initiative) : null,
+            acted: Boolean(u?.acted),
+            hasEnergyShield: Boolean(u?.hasEnergyShield),
+            energyShieldReady: u?.hasEnergyShield ? (u?.energyShieldReady !== false) : false,
+            hasMeleeShield: Boolean(u?.hasMeleeShield),
+            wearingPoweredArmor: Boolean(u?.wearingPoweredArmor),
+            hasHoloCamo: Boolean(u?.hasHoloCamo),
+            hitModAgainst: Number(u?.hitModAgainst || 0),
+            weaponName: u?.weaponName || "Autopistol",
+            weaponDamage: u?.weaponDamage || "2D",
+            weaponAttackDm: Number(u?.weaponAttackDm || 0),
+            ammoByWeapon: u?.ammoByWeapon && typeof u.ammoByWeapon === "object" ? u.ammoByWeapon : {},
+            conditions: u?.conditions && typeof u.conditions === "object" ? u.conditions : {},
+            hiddenFromPlayers: Boolean(u?.hiddenFromPlayers)
+          };
+        })
+      : [];
+    return {
+      round: Math.max(1, Number(raw?.round || 1)),
+      combatants,
+      combatLog: Array.isArray(raw?.combatLog) ? raw.combatLog.slice(0, 40) : []
+    };
+  }
+
   function getEncounter(campaignId = getActiveCampaign().id) {
     if (!journalState.encounters[campaignId]) {
-      journalState.encounters[campaignId] = { round: 1, combatants: [] };
+      journalState.encounters[campaignId] = normalizeEncounterState({});
+    } else {
+      journalState.encounters[campaignId] = normalizeEncounterState(journalState.encounters[campaignId]);
     }
     return journalState.encounters[campaignId];
   }
 
   function saveEncounter(campaignId, encounter) {
-    journalState.encounters[campaignId] = encounter;
+    journalState.encounters[campaignId] = normalizeEncounterState(encounter);
     persistJournal();
     notifyChange("wayfarer:journal-changed");
   }
@@ -1830,6 +2433,11 @@
     getCharacterCyberEffects,
     getEffectiveCharacteristics,
     getCharacterDerivedHealth,
+    parsePersonalDamageSpec,
+    parseWeaponAspects,
+    getCharacterCombatLoadout,
+    getRobotCombatLoadout,
+    computeMonthlyShipEconomics,
     getXpSkillUpgradeCost,
 
     publishRoll,
@@ -1840,6 +2448,7 @@
     saveSessionEntry,
     deleteSessionEntry,
     appendRollToLatestJournal,
+    appendMonthlySettlementToJournal,
     getBeats,
     saveBeat,
     deleteBeat,

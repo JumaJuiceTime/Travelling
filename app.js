@@ -766,20 +766,26 @@ function renderCard(character) {
   const career = character.career || "Career not set";
   const skillCount = character.skills.filter(Boolean).length;
   const load = getEncumbrance(character);
-  const armor = (character.inventory || []).filter((entry) => entry.worn && getInventoryItem(entry.itemId)?.category === "Armor");
+  const armor = (character.inventory || []).filter((entry) => entry.worn && (getInventoryItem(entry.itemId)?.category || entry.category) === "Armor");
   const armorSummary = armor.map((entry) => {
     const item = getInventoryItem(entry.itemId);
-    return item && item.protection ? `${item.name} · AR ${item.protection}` : "";
+    const label = item ? item.name : entry.name;
+    const prot = item?.protection ?? entry.protection;
+    if (/energy shield/i.test(label)) return `${label} (Negates 1 hit)`;
+    return prot ? `${label} · AR ${prot}` : label;
   }).filter(Boolean);
   if (derived && derived.effects.cyberArmor > 0) {
     armorSummary.push(`Subdermal/Cyber +${derived.effects.cyberArmor}`);
   }
-  const weaponSummary = (character.inventory || [])
+  const weaponEntries = (character.inventory || []).filter((entry) => (getInventoryItem(entry.itemId)?.category || entry.category) === "Weapons");
+  const hasEquippedWeapon = weaponEntries.some((entry) => entry.worn);
+  const weaponSummary = weaponEntries
     .map((entry) => {
       const item = getInventoryItem(entry.itemId);
       if (!item || item.category !== "Weapons") return "";
       const bits = [item.damage ? `${item.damage}` : "", item.range ? `${item.range}m` : ""].filter(Boolean);
-      return `${entry.quantity > 1 ? `${entry.quantity}× ` : ""}${item.name}${bits.length ? ` (${bits.join(", ")})` : ""}`;
+      const eqTag = entry.worn ? " [Equipped]" : (hasEquippedWeapon ? " [Stowed]" : "");
+      return `${entry.quantity > 1 ? `${entry.quantity}× ` : ""}${item.name}${bits.length ? ` (${bits.join(", ")})` : ""}${eqTag}`;
     })
     .filter(Boolean);
   const healthLine = derived
@@ -906,7 +912,11 @@ function renderInventory() {
     const item = getInventoryItem(entry.itemId);
     const name = item ? item.name : entry.name;
     const unitLoad = effectiveItemEncumbrance(entry);
-    const canWear = entry.wornEncumbrance !== null;
+    const itemCategory = item ? item.category : entry.category;
+    const isArmor = itemCategory === "Armor";
+    const isWeapon = itemCategory === "Weapons";
+    const canWear = entry.wornEncumbrance !== null || isArmor || isWeapon;
+    const wearLabel = isWeapon ? "Equipped" : "Worn";
     const weaponMeta = item && item.category === "Weapons"
       ? [item.damage ? `Dmg ${item.damage}` : "", item.range ? `Range ${item.range}` : "", item.aspects || ""].filter(Boolean).join(" · ")
       : "";
@@ -920,7 +930,7 @@ function renderInventory() {
         <input type="number" min="1" max="999" value="${entry.quantity}" data-inventory-quantity="${index}">
       </label>
       ${canWear
-        ? `<label class="inventory-worn-control"><input type="checkbox" data-inventory-worn="${index}" ${entry.worn ? "checked" : ""}><span>Worn</span></label>`
+        ? `<label class="inventory-worn-control"><input type="checkbox" data-inventory-worn="${index}" ${entry.worn ? "checked" : ""}><span>${wearLabel}</span></label>`
         : ""}
       <button class="text-button" type="button" data-remove-inventory="${index}" aria-label="Remove ${escapeHtml(name)}">Remove</button>
     </article>`;
@@ -974,9 +984,24 @@ function updateInventoryEntry(event) {
     }
     renderInventory();
   } else if (wornInput) {
-    const entry = currentInventory[Number(wornInput.dataset.inventoryWorn)];
+    const idx = Number(wornInput.dataset.inventoryWorn);
+    const entry = currentInventory[idx];
     if (entry) {
       entry.worn = wornInput.checked;
+      const item = getInventoryItem(entry.itemId);
+      const entryCat = item ? item.category : entry.category;
+      const entryName = item ? item.name : entry.name;
+      if (entry.worn && entryCat === "Armor" && !/energy shield/i.test(entryName)) {
+        currentInventory.forEach((other, otherIdx) => {
+          if (otherIdx === idx || !other.worn) return;
+          const otherItem = getInventoryItem(other.itemId);
+          const otherCat = otherItem ? otherItem.category : other.category;
+          const otherName = otherItem ? otherItem.name : other.name;
+          if (otherCat === "Armor" && !/energy shield/i.test(otherName)) {
+            other.worn = false;
+          }
+        });
+      }
       renderInventory();
     }
   }
